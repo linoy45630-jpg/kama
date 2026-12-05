@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// חוקי האבטחה של מסד הנתונים. הם נאכפים בשרת של Firebase,
+// ולכן גם מי שמגיע לכתובת האתר לא יכול לקרוא או לשנות נתונים בלי הרשאה.
+//
+// ⚠️ לפני ההעלאה: להחליף את מספר הטלפון והמייל שב-isOwner במספר/מייל שלך
+// (טלפון בפורמט בינלאומי, למשל +972501234567).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // המנהלת – תמיד מורשית, והיחידה שיכולה לערוך את רשימת המורשים
+    function isOwner() {
+      return request.auth != null && (
+        request.auth.token.get('phone_number', '') in ['+972500000000'] ||
+        (request.auth.token.get('email', '') in ['your.name@gmail.com']
+          && request.auth.token.get('email_verified', false) == true)
+      );
+    }
+
+    function accessDoc() {
+      return get(/databases/$(database)/documents/settings/access).data;
+    }
+
+    // משתמשים שהמנהלת הוסיפה במסך ההגדרות
+    function isAllowed() {
+      return isOwner() || (
+        request.auth != null &&
+        exists(/databases/$(database)/documents/settings/access) && (
+          request.auth.token.get('phone_number', '') in accessDoc().get('phones', []) ||
+          (request.auth.token.get('email', '') in accessDoc().get('emails', [])
+            && request.auth.token.get('email_verified', false) == true)
+        )
+      );
+    }
+
+    match /settings/access {
+      allow read: if isAllowed();
+      allow write: if isOwner();
+    }
+
+    match /settings/app {
+      allow read, write: if isAllowed();
+    }
+
+    match /pniyot/{id} {
+      allow read, write: if isAllowed();
+    }
+
+    // עמודים עתידיים: כל אוסף חדש יתווסף כאן באותה צורה, למשל:
+    // match /otherCollection/{id} { allow read, write: if isAllowed(); }
+  }
+}

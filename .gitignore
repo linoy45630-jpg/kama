@@ -1,0 +1,6 @@
+*.xlsx
+*.xls
+*.json
+!manifest.webmanifest
+.DS_Store
+Thumbs.db

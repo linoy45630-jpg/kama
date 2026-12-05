@@ -1,0 +1,274 @@
+/*
+ * שכבת הנתונים.
+ * LocalStore    – שמירה בדפדפן בלבד (כשאין הגדרות Firebase).
+ * FirebaseStore – Firestore + התחברות (SMS / Google), סנכרון בזמן אמת בין המכשירים.
+ * לשני המחלקות אותו ממשק, כך שהעמודים לא יודעים באיזה מצב הם רצים.
+ */
+window.K = window.K || {};
+(function (K) {
+  "use strict";
+
+  K.DEFAULT_STATUSES = ["צריכה לטפל", "מחכה לתשובה מגורם מטפל", "מחכה לטפסים מהפונה", "בטיפול הפונה - נדרש מעקב", "נסגרה"];
+  const FB_VER = "10.14.1";
+
+  const clean = (o) => {
+    const r = {};
+    for (const [k, v] of Object.entries(o)) if (v !== undefined) r[k] = v;
+    return r;
+  };
+
+  /* ===================== מקומי ===================== */
+  class LocalStore {
+    constructor() {
+      this.mode = "local";
+      this.needsAuth = false;
+      this.subs = { pniyot: [], settings: [] };
+      window.addEventListener("storage", (e) => {
+        if (e.key === "kama.pniyot") this._emit("pniyot");
+        if (e.key === "kama.settings") this._emit("settings");
+      });
+    }
+    async init() {}
+    _get(k, def) {
+      try {
+        const v = localStorage.getItem("kama." + k);
+        return v ? JSON.parse(v) : def;
+      } catch (e) {
+        return def;
+      }
+    }
+    _set(k, v) {
+      localStorage.setItem("kama." + k, JSON.stringify(v));
+      this._emit(k);
+    }
+    _emit(k) {
+      const v = k === "pniyot" ? this._get("pniyot", []) : this._get("settings", {});
+      this.subs[k].forEach((cb) => cb(v));
+    }
+    _sub(k, cb) {
+      this.subs[k].push(cb);
+      this._emit(k);
+      return () => (this.subs[k] = this.subs[k].filter((x) => x !== cb));
+    }
+    subscribePniyot(cb) {
+      return this._sub("pniyot", cb);
+    }
+    subscribeSettings(cb) {
+      return this._sub("settings", cb);
+    }
+    async add(o) {
+      const list = this._get("pniyot", []);
+      const id = o.id || K.uid();
+      list.push(clean({ ...o, id, createdAt: Date.now(), updatedAt: Date.now() }));
+      this._set("pniyot", list);
+      return id;
+    }
+    async update(id, patch) {
+      this._set(
+        "pniyot",
+        this._get("pniyot", []).map((p) => (p.id === id ? clean({ ...p, ...patch, updatedAt: Date.now() }) : p))
+      );
+    }
+    async remove(id) {
+      this._set("pniyot", this._get("pniyot", []).filter((p) => p.id !== id));
+    }
+    async bulkAdd(items) {
+      const list = this._get("pniyot", []);
+      const now = Date.now();
+      items.forEach((o) => list.push(clean({ ...o, id: o.id || K.uid(), createdAt: o.createdAt || now, updatedAt: now })));
+      this._set("pniyot", list);
+    }
+    async bulkUpdate(updates) {
+      const map = new Map(updates.map((u) => [u.id, u.patch]));
+      this._set(
+        "pniyot",
+        this._get("pniyot", []).map((p) => (map.has(p.id) ? { ...p, ...map.get(p.id), updatedAt: Date.now() } : p))
+      );
+    }
+    async replaceAll(items) {
+      this._set("pniyot", []);
+      await this.bulkAdd(items);
+    }
+    async saveSettings(patch) {
+      this._set("settings", { ...this._get("settings", {}), ...patch });
+    }
+    userLabel() {
+      return "";
+    }
+  }
+
+  /* ===================== Firebase ===================== */
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = res;
+      s.onerror = () => rej(new Error("לא ניתן לטעון את " + src + " – בדקי חיבור לאינטרנט"));
+      document.head.appendChild(s);
+    });
+  }
+
+  class FirebaseStore {
+    constructor(cfg) {
+      this.cfg = cfg;
+      this.mode = "cloud";
+      this.needsAuth = true;
+    }
+    async init() {
+      const base = `https://www.gstatic.com/firebasejs/${FB_VER}/`;
+      await loadScript(base + "firebase-app-compat.js");
+      await Promise.all([loadScript(base + "firebase-auth-compat.js"), loadScript(base + "firebase-firestore-compat.js")]);
+      firebase.initializeApp(this.cfg.firebase);
+      this.auth = firebase.auth();
+      this.auth.languageCode = "he";
+      this.db = firebase.firestore();
+      try {
+        await this.db.enablePersistence({ synchronizeTabs: true });
+      } catch (e) {
+        /* לא נתמך בדפדפן / כמה לשוניות – ממשיכים בלי מטמון */
+      }
+    }
+
+    /* ---- התחברות ---- */
+    onAuth(cb) {
+      return this.auth.onAuthStateChanged(cb);
+    }
+    get user() {
+      return this.auth && this.auth.currentUser;
+    }
+    userLabel() {
+      const u = this.user;
+      if (!u) return "";
+      return u.phoneNumber ? K.prettyPhone(u.phoneNumber) : u.email || "";
+    }
+    isOwner() {
+      const u = this.user;
+      const o = this.cfg.owners || {};
+      if (!u) return false;
+      return (u.phoneNumber && (o.phones || []).includes(u.phoneNumber)) || (u.email && (o.emails || []).map((e) => e.toLowerCase()).includes(u.email.toLowerCase()));
+    }
+    async sendCode(phoneE164, recaptchaHost) {
+      if (this.verifier) {
+        try {
+          this.verifier.clear();
+        } catch (e) {}
+      }
+      recaptchaHost.innerHTML = "<div></div>";
+      this.verifier = new firebase.auth.RecaptchaVerifier(recaptchaHost.firstChild, { size: "invisible" });
+      this.confirmation = await this.auth.signInWithPhoneNumber(phoneE164, this.verifier);
+    }
+    async verifyCode(code) {
+      if (!this.confirmation) throw { code: "auth/code-expired" };
+      return this.confirmation.confirm(code);
+    }
+    async google() {
+      const p = new firebase.auth.GoogleAuthProvider();
+      p.setCustomParameters({ prompt: "select_account" });
+      try {
+        await this.auth.signInWithPopup(p);
+      } catch (e) {
+        if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") await this.auth.signInWithRedirect(p);
+        else throw e;
+      }
+    }
+    signOut() {
+      return this.auth.signOut();
+    }
+    /** בודק מול השרת אם המשתמש המחובר מורשה (חוקי האבטחה מחליטים) */
+    async checkAccess() {
+      try {
+        await this.db.doc("settings/app").get({ source: "server" });
+        return true;
+      } catch (e) {
+        if (e.code === "permission-denied") return false;
+        // אין רשת – אם יש מטמון מקומי נמשיך, החוקים ייאכפו כשתחזור הרשת
+        try {
+          await this.db.doc("settings/app").get({ source: "cache" });
+          return true;
+        } catch (e2) {
+          return true;
+        }
+      }
+    }
+
+    /* ---- נתונים ---- */
+    _meta() {
+      return { updatedAt: Date.now(), updatedBy: this.userLabel() };
+    }
+    subscribePniyot(cb, onErr) {
+      return this.db.collection("pniyot").onSnapshot(
+        (s) => cb(s.docs.map((d) => ({ ...d.data(), id: d.id }))),
+        (e) => onErr && onErr(e)
+      );
+    }
+    subscribeSettings(cb, onErr) {
+      return this.db.doc("settings/app").onSnapshot(
+        (d) => cb(d.exists ? d.data() : {}),
+        (e) => onErr && onErr(e)
+      );
+    }
+    async add(o) {
+      const id = o.id || K.uid();
+      const data = clean({ ...o, createdAt: Date.now(), ...this._meta() });
+      delete data.id;
+      this.db.collection("pniyot").doc(id).set(data).catch(K.onStoreError);
+      return id;
+    }
+    async update(id, patch) {
+      const data = clean({ ...patch, ...this._meta() });
+      delete data.id;
+      this.db.collection("pniyot").doc(id).set(data, { merge: true }).catch(K.onStoreError);
+    }
+    async remove(id) {
+      this.db.collection("pniyot").doc(id).delete().catch(K.onStoreError);
+    }
+    async _batched(ops) {
+      for (let i = 0; i < ops.length; i += 400) {
+        const b = this.db.batch();
+        ops.slice(i, i + 400).forEach((fn) => fn(b));
+        await b.commit();
+      }
+    }
+    async bulkAdd(items) {
+      const now = Date.now();
+      await this._batched(
+        items.map((o) => (b) => {
+          const data = clean({ ...o, createdAt: o.createdAt || now, ...this._meta() });
+          const id = o.id || K.uid();
+          delete data.id;
+          b.set(this.db.collection("pniyot").doc(id), data);
+        })
+      );
+    }
+    async bulkUpdate(updates) {
+      await this._batched(updates.map((u) => (b) => b.set(this.db.collection("pniyot").doc(u.id), clean({ ...u.patch, ...this._meta() }), { merge: true })));
+    }
+    async replaceAll(items) {
+      const snap = await this.db.collection("pniyot").get();
+      await this._batched(snap.docs.map((d) => (b) => b.delete(d.ref)));
+      await this.bulkAdd(items);
+    }
+    async saveSettings(patch) {
+      await this.db.doc("settings/app").set(clean(patch), { merge: true });
+    }
+    async getAccess() {
+      const d = await this.db.doc("settings/access").get();
+      const v = d.exists ? d.data() : {};
+      return { phones: v.phones || [], emails: v.emails || [] };
+    }
+    async saveAccess(access) {
+      await this.db.doc("settings/access").set({ phones: access.phones, emails: access.emails, updatedAt: Date.now(), updatedBy: this.userLabel() });
+    }
+  }
+
+  K.onStoreError = (e) => {
+    console.error(e);
+    K.toast(e && e.code === "permission-denied" ? "אין הרשאה לשמור – ייתכן שההרשאה שלך הוסרה" : "שגיאה בשמירה: " + (e.message || e), "error");
+  };
+
+  K.isCloudConfigured = () => {
+    const c = window.KAMA_CONFIG;
+    return !!(c && c.firebase && c.firebase.apiKey && !/^YOUR/.test(c.firebase.apiKey));
+  };
+  K.createStore = () => (K.isCloudConfigured() ? new FirebaseStore(window.KAMA_CONFIG) : new LocalStore());
+})(window.K);
