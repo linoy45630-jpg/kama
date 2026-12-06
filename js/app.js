@@ -173,7 +173,7 @@
         <div class="login-card">
           <div class="logo lg">קמ״ה</div>
           <h1>כניסה למערכת קמ״ה</h1>
-          <p class="sub">הכניסה מותרת רק למספרים ולחשבונות שאושרו מראש</p>
+          <p class="sub">הכניסה מותרת רק לחשבונות שאושרו מראש</p>
           ${
             methods.includes("phone")
               ? `<form id="lg-phone" class="lg-step">
