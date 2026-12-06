@@ -10,11 +10,52 @@
     root = el;
     el.addEventListener("click", onClick);
     el.addEventListener("change", onChange);
-    update();
+    doUpdate();
   }
 
+  /** מזהה יציב לשדה, כדי להחזיר אליו את הסמן אחרי רינדור מחדש */
+  function fieldKey(a) {
+    if (a.id) return "#" + CSS.escape(a.id);
+    const f = a.closest("form[data-form]");
+    if (f) return `form[data-form="${f.dataset.form}"]${f.dataset.co ? `[data-co="${CSS.escape(f.dataset.co)}"]` : ""} [name="${a.name}"]`;
+    for (const attr of ["data-org-co", "data-org-team", "data-rename", "data-role"])
+      if (a.hasAttribute(attr)) return `[${attr}="${CSS.escape(a.getAttribute(attr))}"]`;
+    return null;
+  }
+
+  // הרינדור נדחה לסוף האירוע הנוכחי: כך כשעוברים משדה לשדה, הסמן כבר נמצא בשדה החדש ונשמר בו
+  let pendingRender = null;
   function update() {
+    clearTimeout(pendingRender);
+    pendingRender = setTimeout(doUpdate, 0);
+  }
+
+  function doUpdate() {
     if (!root || !root.isConnected) return;
+    // שמירת השדה הפעיל (ערך ומיקום הסמן) כדי שהרינדור לא "יגנוב" את ההקלדה
+    const a = document.activeElement;
+    let keep = null;
+    if (a && root.contains(a) && a.matches("input, textarea, select")) {
+      keep = { key: fieldKey(a), value: a.value };
+      try {
+        keep.ss = a.selectionStart;
+        keep.se = a.selectionEnd;
+      } catch (e) {}
+    }
+    render_();
+    if (keep && keep.key) {
+      const n = root.querySelector(keep.key);
+      if (n) {
+        n.value = keep.value;
+        n.focus();
+        try {
+          n.setSelectionRange(keep.ss, keep.se);
+        } catch (e) {}
+      }
+    }
+  }
+
+  function render_() {
     const st = statuses();
     const used = {};
     K.state.pniyot.forEach((p) => p.status && (used[p.status] = (used[p.status] || 0) + 1));
@@ -81,7 +122,7 @@
     const org = K.org();
     return `<section class="panel">
       <div class="panel-head"><h2>${K.icon("users", 18)} מבנה היחידה</h2></div>
-      <p class="panel-note">הפלגות והצוותים שאליהם אפשר לשייך אירועים בתוכנית השנתית. שינוי שם מתעדכן בכל האירועים.</p>
+      <p class="panel-note">הפלגות והצוותים שאליהם אפשר לשייך אירועים בתוכנית השנתית. כל שינוי נשמר מיד. שינוי שם מתעדכן בכל האירועים.</p>
       <div class="field"><label for="org-unit">שם היחידה</label><input id="org-unit" data-org-unit value="${K.esc(org.unitName)}" placeholder="לדוגמה: גדוד 1234"></div>
       <div class="org-list">
         ${org.companies
@@ -95,7 +136,7 @@
                     (t) => `<span class="team-chip"><input data-org-team="${K.esc(t.id)}" data-co="${K.esc(c.id)}" value="${K.esc(t.name)}" size="${Math.max(4, t.name.length + 1)}" aria-label="שם הצוות"><button data-org-delteam="${K.esc(t.id)}" data-co="${K.esc(c.id)}" aria-label="מחיקת צוות">${K.icon("x", 13)}</button></span>`
                   )
                   .join("")}
-                <form class="team-add" data-form="team" data-co="${K.esc(c.id)}"><input name="v" placeholder="+ צוות" required></form>
+                <form class="team-add" data-form="team" data-co="${K.esc(c.id)}"><input name="v" placeholder="צוות חדש" required><button aria-label="הוספת צוות">${K.icon("plus", 15)}</button></form>
               </div>
             </div>`
           )
@@ -178,6 +219,7 @@
     const form = e.target;
     const v = form.elements.v.value.trim();
     if (!v) return;
+    form.elements.v.value = "";
     try {
       if (form.dataset.form === "status") {
         const st = statuses();
