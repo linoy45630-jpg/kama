@@ -109,16 +109,27 @@
           refresh();
         }, onErr)
       );
-    unsubs.push(
-      K.store.subscribePniyot((list) => {
-        K.state.pniyot = list;
-        if (!firstData) {
-          firstData = true;
-          route();
-        }
-        refresh();
-      }, onErr)
-    );
+    // כל עמוד מצהיר על האוספים שלו (collections); נטענים כולם לפני הרינדור הראשון
+    const cols = [...new Set(K.pages.flatMap((p) => p.collections || []))];
+    const loaded = new Set();
+    cols.forEach((col) => {
+      K.state[col] = K.state[col] || [];
+      unsubs.push(
+        K.store.subscribeCol(
+          col,
+          (list) => {
+            K.state[col] = list;
+            loaded.add(col);
+            if (!firstData && loaded.size === cols.length) {
+              firstData = true;
+              route();
+            }
+            if (firstData) refresh();
+          },
+          onErr
+        )
+      );
+    });
     unsubs.push(
       K.store.subscribeSettings((s) => {
         K.state.settings = s || {};

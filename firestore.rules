@@ -58,6 +58,12 @@ service cloud.firestore {
       allow write: if isEditor();
     }
 
+    // תוכנית שנתית
+    match /events/{id} {
+      allow read: if canRead();
+      allow write: if isEditor();
+    }
+
     // עמודים עתידיים: כל אוסף חדש יתווסף כאן באותה צורה, למשל:
     // match /otherCollection/{id} { allow read: if canRead(); allow write: if isEditor(); }
   }

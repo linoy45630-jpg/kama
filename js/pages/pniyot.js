@@ -617,5 +617,5 @@
   }
   K.importPniyotFile = importFile;
 
-  K.registerPage({ id: "pniyot", title: "מעקב פניות", icon: "inbox", order: 10, module: "פניות חיילים, סטטוסים ומעקבים", render, update, badge: () => counts(K.state.pniyot, K.today()).followups });
+  K.registerPage({ id: "pniyot", title: "מעקב פניות", icon: "inbox", order: 10, collections: ["pniyot"], module: "פניות חיילים, סטטוסים ומעקבים", render, update, badge: () => counts(K.state.pniyot, K.today()).followups });
 })(window.K);

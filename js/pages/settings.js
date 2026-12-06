@@ -45,6 +45,8 @@
         <form class="inline-add" data-form="status"><input name="v" placeholder="סטטוס חדש…" required><button class="btn primary sm">${K.icon("plus", 16)}הוספה</button></form>
       </section>` : ""}
 
+      ${K.canEdit() ? orgHtml() : ""}
+
       ${cloud ? accessHtml() : localHtml()}
 
       <section class="panel">
@@ -72,6 +74,45 @@
       if (f) restore(f);
     };
     root.querySelectorAll("form[data-form]").forEach((f) => (f.onsubmit = onSubmit));
+  }
+
+  /* ---------- מבנה היחידה (פלגות וצוותים) ---------- */
+  function orgHtml() {
+    const org = K.org();
+    return `<section class="panel">
+      <div class="panel-head"><h2>${K.icon("users", 18)} מבנה היחידה</h2></div>
+      <p class="panel-note">הפלגות והצוותים שאליהם אפשר לשייך אירועים בתוכנית השנתית. שינוי שם מתעדכן בכל האירועים.</p>
+      <div class="field"><label for="org-unit">שם היחידה</label><input id="org-unit" data-org-unit value="${K.esc(org.unitName)}" placeholder="לדוגמה: גדוד 1234"></div>
+      <div class="org-list">
+        ${org.companies
+          .map(
+            (c) => `<div class="org-co">
+              <div class="org-co-head"><input class="st-input" data-org-co="${K.esc(c.id)}" value="${K.esc(c.name)}" aria-label="שם הפלגה">
+                <button class="icon-btn sm" data-org-delco="${K.esc(c.id)}" aria-label="מחיקת פלגה">${K.icon("trash", 16)}</button></div>
+              <div class="org-teams">
+                ${c.teams
+                  .map(
+                    (t) => `<span class="team-chip"><input data-org-team="${K.esc(t.id)}" data-co="${K.esc(c.id)}" value="${K.esc(t.name)}" size="${Math.max(4, t.name.length + 1)}" aria-label="שם הצוות"><button data-org-delteam="${K.esc(t.id)}" data-co="${K.esc(c.id)}" aria-label="מחיקת צוות">${K.icon("x", 13)}</button></span>`
+                  )
+                  .join("")}
+                <form class="team-add" data-form="team" data-co="${K.esc(c.id)}"><input name="v" placeholder="+ צוות" required></form>
+              </div>
+            </div>`
+          )
+          .join("")}
+      </div>
+      <form class="inline-add" data-form="company"><input name="v" placeholder="פלגה חדשה…" required><button class="btn primary sm">${K.icon("plus", 16)}הוספת פלגה</button></form>
+    </section>`;
+  }
+
+  async function saveOrg(fn) {
+    const org = K.org();
+    fn(org);
+    try {
+      await K.store.saveSettings({ org });
+    } catch (err) {
+      K.onStoreError(err);
+    }
   }
 
   function localHtml() {
@@ -145,6 +186,18 @@
         idx >= 0 ? st.splice(idx, 0, v) : st.push(v);
         await saveStatuses(st);
         K.toast("הסטטוס נוסף", "ok");
+      } else if (form.dataset.form === "company") {
+        await saveOrg((o) => o.companies.push({ id: K.uid(), name: v, teams: [] }));
+        K.toast("הפלגה נוספה", "ok");
+      } else if (form.dataset.form === "team") {
+        await saveOrg((o) => {
+          const c = o.companies.find((x) => x.id === form.dataset.co);
+          if (c) c.teams.push({ id: K.uid(), name: v });
+        });
+        setTimeout(() => {
+          const f = root.querySelector(`form[data-form="team"][data-co="${form.dataset.co}"] input`);
+          if (f) f.focus();
+        }, 50);
       } else if (form.dataset.form === "email") {
         const email = v.toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return K.toast("כתובת המייל לא תקינה", "error");
@@ -175,6 +228,20 @@
       st.splice(+b.dataset.delst, 1);
       return saveStatuses(st).catch(K.onStoreError);
     }
+    if (b.dataset.orgDelco) {
+      const id = b.dataset.orgDelco;
+      const n = (K.state.events || []).filter((e) => (e.targetIds || []).includes(id)).length;
+      if (!(await K.confirm(`למחוק את הפלגה ואת כל הצוותים שלה?${n ? ` ${n} אירועים משויכים אליה.` : ""}`, { okText: "מחיקה", danger: true }))) return;
+      return saveOrg((o) => (o.companies = o.companies.filter((c) => c.id !== id)));
+    }
+    if (b.dataset.orgDelteam) {
+      const id = b.dataset.orgDelteam;
+      if (!(await K.confirm("למחוק את הצוות?", { okText: "מחיקה", danger: true }))) return;
+      return saveOrg((o) => {
+        const c = o.companies.find((x) => x.id === b.dataset.co);
+        if (c) c.teams = c.teams.filter((t) => t.id !== id);
+      });
+    }
     if (b.dataset.delacc) {
       const email = b.dataset.delacc;
       if (!(await K.confirm(`להסיר את ${email} מרשימת המורשים? הגישה תיחסם מיד.`, { okText: "הסרה", danger: true }))) return;
@@ -191,7 +258,7 @@
     if (act === "import") root.querySelector("#set-xlsx").click();
     if (act === "restore") root.querySelector("#set-json").click();
     if (act === "backup") {
-      const data = { app: "kama", version: 1, exportedAt: new Date().toISOString(), settings: K.state.settings, pniyot: K.state.pniyot };
+      const data = { app: "kama", version: 2, exportedAt: new Date().toISOString(), settings: K.state.settings, pniyot: K.state.pniyot, events: K.state.events || [] };
       K.download(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `גיבוי קמה ${K.today()}.json`);
     }
     if (act === "logout") {
@@ -200,6 +267,19 @@
   }
 
   async function onChange(e) {
+    const t = e.target;
+    if (t.matches("[data-org-unit]")) return saveOrg((o) => (o.unitName = t.value.trim()));
+    if (t.matches("[data-org-co]") && t.value.trim())
+      return saveOrg((o) => {
+        const c = o.companies.find((x) => x.id === t.dataset.orgCo);
+        if (c) c.name = t.value.trim();
+      });
+    if (t.matches("[data-org-team]") && t.value.trim())
+      return saveOrg((o) => {
+        const c = o.companies.find((x) => x.id === t.dataset.co);
+        const tm = c && c.teams.find((x) => x.id === t.dataset.orgTeam);
+        if (tm) tm.name = t.value.trim();
+      });
     const rs = e.target.closest("[data-role]");
     if (rs) {
       try {
@@ -238,11 +318,12 @@
     } catch (e) {
       return K.toast("קובץ הגיבוי לא תקין", "error");
     }
-    if (!(await K.confirm(`השחזור יחליף את כל ${K.state.pniyot.length} הפניות הקיימות ב-${data.pniyot.length} הפניות מהגיבוי. להמשיך?`, { okText: "שחזור", danger: true, title: "שחזור מגיבוי" })))
+    if (!(await K.confirm(`השחזור יחליף את כל הנתונים הקיימים (פניות${Array.isArray(data.events) ? ", אירועי התוכנית השנתית" : ""} והגדרות) בנתונים מהגיבוי: ${data.pniyot.length} פניות${Array.isArray(data.events) ? " ו-" + data.events.length + " אירועים" : ""}. להמשיך?`, { okText: "שחזור", danger: true, title: "שחזור מגיבוי" })))
       return;
     try {
-      if (data.settings && data.settings.statuses) await K.store.saveSettings({ statuses: data.settings.statuses });
+      if (data.settings) await K.store.saveSettings(data.settings);
       await K.store.replaceAll(data.pniyot);
+      if (Array.isArray(data.events)) await K.store.replaceAllIn("events", data.events);
       K.toast("הנתונים שוחזרו", "ok");
     } catch (e) {
       K.onStoreError(e);

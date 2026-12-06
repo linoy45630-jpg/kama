@@ -22,10 +22,9 @@ window.K = window.K || {};
     constructor() {
       this.mode = "local";
       this.needsAuth = false;
-      this.subs = { pniyot: [], settings: [] };
+      this.subs = {};
       window.addEventListener("storage", (e) => {
-        if (e.key === "kama.pniyot") this._emit("pniyot");
-        if (e.key === "kama.settings") this._emit("settings");
+        if (e.key && e.key.startsWith("kama.")) this._emit(e.key.slice(5));
       });
     }
     async init() {}
@@ -42,52 +41,47 @@ window.K = window.K || {};
       this._emit(k);
     }
     _emit(k) {
-      const v = k === "pniyot" ? this._get("pniyot", []) : this._get("settings", {});
-      this.subs[k].forEach((cb) => cb(v));
+      const v = k === "settings" ? this._get("settings", {}) : this._get(k, []);
+      (this.subs[k] || []).forEach((cb) => cb(v));
     }
     _sub(k, cb) {
-      this.subs[k].push(cb);
+      (this.subs[k] = this.subs[k] || []).push(cb);
       this._emit(k);
       return () => (this.subs[k] = this.subs[k].filter((x) => x !== cb));
-    }
-    subscribePniyot(cb) {
-      return this._sub("pniyot", cb);
     }
     subscribeSettings(cb) {
       return this._sub("settings", cb);
     }
-    async add(o) {
-      const list = this._get("pniyot", []);
+    /* ---- אוספים כלליים (פניות, אירועים, ועמודים עתידיים) ---- */
+    subscribeCol(col, cb) {
+      return this._sub(col, cb);
+    }
+    async addTo(col, o) {
+      const list = this._get(col, []);
       const id = o.id || K.uid();
       list.push(clean({ ...o, id, createdAt: Date.now(), updatedAt: Date.now() }));
-      this._set("pniyot", list);
+      this._set(col, list);
       return id;
     }
-    async update(id, patch) {
-      this._set(
-        "pniyot",
-        this._get("pniyot", []).map((p) => (p.id === id ? clean({ ...p, ...patch, updatedAt: Date.now() }) : p))
-      );
+    async updateIn(col, id, patch) {
+      this._set(col, this._get(col, []).map((p) => (p.id === id ? clean({ ...p, ...patch, updatedAt: Date.now() }) : p)));
     }
-    async remove(id) {
-      this._set("pniyot", this._get("pniyot", []).filter((p) => p.id !== id));
+    async removeFrom(col, id) {
+      this._set(col, this._get(col, []).filter((p) => p.id !== id));
     }
-    async bulkAdd(items) {
-      const list = this._get("pniyot", []);
+    async bulkAddTo(col, items) {
+      const list = this._get(col, []);
       const now = Date.now();
       items.forEach((o) => list.push(clean({ ...o, id: o.id || K.uid(), createdAt: o.createdAt || now, updatedAt: now })));
-      this._set("pniyot", list);
+      this._set(col, list);
+    }
+    async replaceAllIn(col, items) {
+      this._set(col, []);
+      await this.bulkAddTo(col, items);
     }
     async bulkUpdate(updates) {
       const map = new Map(updates.map((u) => [u.id, u.patch]));
-      this._set(
-        "pniyot",
-        this._get("pniyot", []).map((p) => (map.has(p.id) ? { ...p, ...map.get(p.id), updatedAt: Date.now() } : p))
-      );
-    }
-    async replaceAll(items) {
-      this._set("pniyot", []);
-      await this.bulkAdd(items);
+      this._set("pniyot", this._get("pniyot", []).map((p) => (map.has(p.id) ? { ...p, ...map.get(p.id), updatedAt: Date.now() } : p)));
     }
     async saveSettings(patch) {
       this._set("settings", { ...this._get("settings", {}), ...patch });
@@ -202,32 +196,32 @@ window.K = window.K || {};
     _meta() {
       return { updatedAt: Date.now(), updatedBy: this.userLabel() };
     }
-    subscribePniyot(cb, onErr) {
-      return this.db.collection("pniyot").onSnapshot(
-        (s) => cb(s.docs.map((d) => ({ ...d.data(), id: d.id }))),
-        (e) => onErr && onErr(e)
-      );
-    }
     subscribeSettings(cb, onErr) {
       return this.db.doc("settings/app").onSnapshot(
         (d) => cb(d.exists ? d.data() : {}),
         (e) => onErr && onErr(e)
       );
     }
-    async add(o) {
+    subscribeCol(col, cb, onErr) {
+      return this.db.collection(col).onSnapshot(
+        (s) => cb(s.docs.map((d) => ({ ...d.data(), id: d.id }))),
+        (e) => onErr && onErr(e)
+      );
+    }
+    async addTo(col, o) {
       const id = o.id || K.uid();
       const data = clean({ ...o, createdAt: Date.now(), ...this._meta() });
       delete data.id;
-      this.db.collection("pniyot").doc(id).set(data).catch(K.onStoreError);
+      this.db.collection(col).doc(id).set(data).catch(K.onStoreError);
       return id;
     }
-    async update(id, patch) {
+    async updateIn(col, id, patch) {
       const data = clean({ ...patch, ...this._meta() });
       delete data.id;
-      this.db.collection("pniyot").doc(id).set(data, { merge: true }).catch(K.onStoreError);
+      this.db.collection(col).doc(id).set(data, { merge: true }).catch(K.onStoreError);
     }
-    async remove(id) {
-      this.db.collection("pniyot").doc(id).delete().catch(K.onStoreError);
+    async removeFrom(col, id) {
+      this.db.collection(col).doc(id).delete().catch(K.onStoreError);
     }
     async _batched(ops) {
       for (let i = 0; i < ops.length; i += 400) {
@@ -236,24 +230,24 @@ window.K = window.K || {};
         await b.commit();
       }
     }
-    async bulkAdd(items) {
+    async bulkAddTo(col, items) {
       const now = Date.now();
       await this._batched(
         items.map((o) => (b) => {
           const data = clean({ ...o, createdAt: o.createdAt || now, ...this._meta() });
           const id = o.id || K.uid();
           delete data.id;
-          b.set(this.db.collection("pniyot").doc(id), data);
+          b.set(this.db.collection(col).doc(id), data);
         })
       );
     }
+    async replaceAllIn(col, items) {
+      const snap = await this.db.collection(col).get();
+      await this._batched(snap.docs.map((d) => (b) => b.delete(d.ref)));
+      await this.bulkAddTo(col, items);
+    }
     async bulkUpdate(updates) {
       await this._batched(updates.map((u) => (b) => b.set(this.db.collection("pniyot").doc(u.id), clean({ ...u.patch, ...this._meta() }), { merge: true })));
-    }
-    async replaceAll(items) {
-      const snap = await this.db.collection("pniyot").get();
-      await this._batched(snap.docs.map((d) => (b) => b.delete(d.ref)));
-      await this.bulkAdd(items);
     }
     async saveSettings(patch) {
       await this.db.doc("settings/app").set(clean(patch), { merge: true });
@@ -286,6 +280,18 @@ window.K = window.K || {};
   K.role = "owner";
   K.canEdit = () => K.role === "owner" || K.role === "editor";
   K.ROLE_LABEL = { owner: "מנהלת", editor: "עריכה", viewer: "צפייה בלבד", none: "ללא הרשאה" };
+
+  // קיצורים לאוסף הפניות (השם המקורי שבו משתמש עמוד הפניות)
+  for (const C of [LocalStore, FirebaseStore]) {
+    Object.assign(C.prototype, {
+      subscribePniyot(cb, e) { return this.subscribeCol("pniyot", cb, e); },
+      add(o) { return this.addTo("pniyot", o); },
+      update(id, p) { return this.updateIn("pniyot", id, p); },
+      remove(id) { return this.removeFrom("pniyot", id); },
+      bulkAdd(items) { return this.bulkAddTo("pniyot", items); },
+      replaceAll(items) { return this.replaceAllIn("pniyot", items); },
+    });
+  }
 
   K.onStoreError = (e) => {
     console.error(e);
