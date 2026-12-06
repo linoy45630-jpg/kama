@@ -36,6 +36,14 @@
 
   /** סימון משימה של אירוע כבוצעה, ישירות מהמסך הראשי */
   function onChange(e) {
+    const my = e.target.closest("[data-mytask]");
+    if (my) {
+      my.closest(".hk-row").classList.toggle("done", my.checked);
+      const t = K.myTasks().find((x) => x.id === my.dataset.mytask);
+      if (t) setTimeout(() => K.store.updateIn(K.myTasksCol(), t.id, { done: my.checked, doneAt: my.checked ? Date.now() : 0 }), 350);
+      if (my.checked) K.toast("המשימה סומנה כבוצעה", "ok");
+      return;
+    }
     const cb = e.target.closest("[data-task]");
     if (!cb || !K.canEdit()) return;
     const [id, i] = cb.dataset.task.split(":");
@@ -71,6 +79,8 @@
       });
     });
     tasks.sort((a, b) => a.key.localeCompare(b.key));
+    const mine = (K.myTasks ? K.myTasks() : []).filter((t) => !t.done);
+    const myDue = mine.filter((t) => t.due && t.due <= today).sort((a, b) => a.due.localeCompare(b.due));
     const openTasks = events.reduce((n, e) => n + (e.tasks || []).filter((t) => t.text && !t.done).length, 0);
 
     // סדר יום ל-7 הימים הקרובים
@@ -85,6 +95,7 @@
       if (d > today) {
         pniyot.filter((p) => p.followUp === d && p.status !== CLOSED).forEach((p) => items.push({ kind: "follow", p }));
         events.forEach((e) => (e.tasks || []).forEach((t, i) => t.text && !t.done && t.due === d && items.push({ kind: "task", e, t, i })));
+        mine.filter((t) => t.due === d).forEach((t) => items.push({ kind: "mine", t }));
       }
       if (items.length) days.push({ d, items });
     }
@@ -92,7 +103,7 @@
     const monthly = events.filter((e) => e.timeType === "month" && e.month === month);
     const weekEvents = events.filter((e) => e.timeType !== "month" && K.eventSpan(e)[0] <= week && K.eventSpan(e)[1] >= today).length;
 
-    return { today, follow, todo, tasks, openTasks, days, monthly, weekEvents, c: K.pniyotCounts(pniyot, today) };
+    return { today, follow, todo, tasks, openTasks, mine, myDue, days, monthly, weekEvents, c: K.pniyotCounts(pniyot, today) };
   }
 
   /* ---------- רינדור ---------- */
@@ -124,6 +135,15 @@
     </div>`;
   }
 
+  function myRow(t, today) {
+    const late = t.due < today;
+    return `<div class="hk-row hk-task hk-mine">
+      <label class="hk-check"><input type="checkbox" data-mytask="${K.esc(t.id)}" aria-label="בוצע"></label>
+      <span class="hk-main" data-go="tasks"><b>${K.esc(t.text)}</b>${t.notes ? `<small>${K.esc(t.notes)}</small>` : ""}</span>
+      <span class="hk-side"><em class="${late ? "late" : ""}">${late ? "באיחור · " + K.relDay(t.due) : "להיום"}</em></span>
+    </div>`;
+  }
+
   function group(title, count, inner) {
     return count ? `<div class="hk-group"><h3>${title}<span>${count}</span></h3>${inner}</div>` : "";
   }
@@ -146,6 +166,11 @@
         <span class="ag-main"><b>${K.esc(p.name || "ללא שם")}</b><small>${K.esc(p.problem || "")}</small></span>
       </button>`;
     }
+    if (it.kind === "mine")
+      return `<button class="ag-item ag-task" data-go="tasks">
+        <span class="ag-time">${K.icon("list", 14)} שלי</span>
+        <span class="ag-main"><b>${K.esc(it.t.text)}</b>${it.t.notes ? `<small>${K.esc(it.t.notes)}</small>` : ""}</span>
+      </button>`;
     return `<button class="ag-item ag-task" data-event="${K.esc(it.e.id)}">
       <span class="ag-time">${K.icon("check", 14)} משימה</span>
       <span class="ag-main"><b>${K.esc(it.t.text)}</b><small>${K.esc(it.e.title)}</small></span>
@@ -157,7 +182,7 @@
     const D = collect();
     const { today, c } = D;
     const edit = K.canEdit();
-    const allClear = !D.follow.length && !D.todo.length && !D.tasks.length;
+    const allClear = !D.follow.length && !D.todo.length && !D.tasks.length && !D.myDue.length;
 
     root.innerHTML = `
       <div class="page-head home-head">
@@ -181,7 +206,7 @@
         <button class="kpi" data-go="pniyot:todo"><b>${c.todo}</b><span>צריכה לטפל</span></button>
         <button class="kpi" data-go="pniyot:open"><b>${c.open}</b><span>פניות פתוחות</span></button>
         <button class="kpi" data-go="plan:list"><b>${D.weekEvents}</b><span>אירועים השבוע</span></button>
-        <button class="kpi" data-go="plan:list"><b>${D.openTasks}</b><span>משימות פתוחות</span></button>
+        <button class="kpi" data-go="tasks"><b>${D.mine.length}</b><span>המשימות שלי</span></button>
       </div>
 
       <div class="home-cols">
@@ -192,6 +217,7 @@
               ? `<div class="all-clear">${K.icon("check", 28)}<b>הכל מטופל</b><span>אין מעקבים, פניות או משימות שממתינים לך היום</span></div>`
               : group("מעקבים", D.follow.length, D.follow.map((p) => pniyaRow(p, today)).join("")) +
                 group("פניות שצריך לטפל בהן", D.todo.length, D.todo.map((p) => pniyaRow(p, today)).join("")) +
+                group("המשימות שלי", D.myDue.length, D.myDue.map((t) => myRow(t, today)).join("")) +
                 group("משימות לאירועים קרובים", D.tasks.length, D.tasks.map((x) => taskRow(x, today)).join(""))
           }
         </section>

@@ -110,7 +110,7 @@
         }, onErr)
       );
     // כל עמוד מצהיר על האוספים שלו (collections); נטענים כולם לפני הרינדור הראשון
-    const cols = [...new Set(K.pages.flatMap((p) => p.collections || []))];
+    const cols = [...new Set(K.pages.flatMap((p) => (typeof p.collections === "function" ? p.collections() : p.collections || [])))];
     const loaded = new Set();
     cols.forEach((col) => {
       K.state[col] = K.state[col] || [];
