@@ -402,6 +402,11 @@
       },
     });
   }
+  K.setPniyotView = (v) => {
+    ui.view = v;
+    ui.status = "";
+    saveUi();
+  };
   K.openPniya = (id) => openEditor(id ? K.state.pniyot.find((p) => p.id === id) : null);
 
   /* ---------------- ייצוא לאקסל ---------------- */

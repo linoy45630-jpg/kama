@@ -55,6 +55,9 @@ window.K = window.K || {};
   };
   K.state = { pniyot: [], settings: {} };
 
+  /** מקף טווח שנשאר בסדר עברי גם בין מספרים (13:00–15:00, 9.12–11.12) */
+  K.DASH = "\u200F–\u200F";
+
   K.uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
   /* ---------- טלפונים ---------- */

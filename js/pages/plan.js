@@ -82,9 +82,9 @@
       const d = K.parseISO(iso);
       return `${K.DAYS[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}${withYear ? "." + String(d.getFullYear()).slice(2) : ""}`;
     };
-    const hours = e.startTime ? ` · ${e.startTime}${e.endTime ? "–" + e.endTime : ""}` : "";
+    const hours = e.startTime ? ` · ${e.startTime}${e.endTime ? K.DASH + e.endTime : ""}` : "";
     if (e.timeType === "month" && e.month) return `${monthTitle(e.month)}${e.timeNote ? " · " + e.timeNote : ""}`;
-    if (e.timeType === "range" && e.date) return `${f(e.date)} – ${f(e.endDate || e.date)}${hours}`;
+    if (e.timeType === "range" && e.date) return `${f(e.date)} ${K.DASH} ${f(e.endDate || e.date)}${hours}`;
     if (e.date) return `${f(e.date)}${hours}`;
     return "ללא מועד";
   }
@@ -281,7 +281,7 @@
             ? evs
                 .map(
                   (e) => `<button class="ym-ev sc-${e.scope || "unit"} ${e.status === "cancelled" ? "cancelled" : ""}" data-open="${K.esc(e.id)}">
-                  <span class="ym-date">${e.timeType === "month" ? "כללי" : K.parseISO(span(e)[0]).getDate() + (span(e)[1] !== span(e)[0] ? "–" + K.parseISO(span(e)[1]).getDate() + (ym(span(e)[1]) !== m ? "." + (K.parseISO(span(e)[1]).getMonth() + 1) : "") : "")}</span>
+                  <span class="ym-date">${e.timeType === "month" ? "כללי" : K.parseISO(span(e)[0]).getDate() + (span(e)[1] !== span(e)[0] ? K.DASH + K.parseISO(span(e)[1]).getDate() + (ym(span(e)[1]) !== m ? "." + (K.parseISO(span(e)[1]).getMonth() + 1) : "") : "")}</span>
                   <span class="ym-title">${e.mode === "zoom" ? K.icon("video", 12) : ""}${K.esc(e.title || "ללא שם")}</span></button>`
                 )
                 .join("")
@@ -748,6 +748,14 @@
     });
   }
 
+  K.setPlanView = (v) => {
+    ui.view = v;
+    if (v === "month") {
+      ui.month = ym(K.today());
+      ui.selected = K.today();
+    }
+    saveUi();
+  };
   K.openNewEvent = (preset) => openEditor(null, preset || {});
 
   /* ---------------- ייצוא לאקסל ---------------- */
