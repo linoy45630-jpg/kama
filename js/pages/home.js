@@ -38,7 +38,7 @@
     const events = (K.state.events || [])
       .filter((e) => e.status !== "cancelled" && K.eventSpan(e)[1] >= today && K.eventSpan(e)[0] <= horizon)
       .sort((a, b) => K.eventSpan(a)[0].localeCompare(K.eventSpan(b)[0]));
-    const openTasks = (K.state.events || []).reduce((n, e) => n + (e.status === "cancelled" ? 0 : [...(e.tasks || []), ...(e.preparations || [])].filter((t) => t.text && !t.done).length), 0);
+    const openTasks = (K.state.events || []).reduce((n, e) => n + (e.status === "cancelled" ? 0 : (e.tasks || []).filter((t) => t.text && !t.done).length), 0);
     const name = (K.store && K.store.userLabel && K.store.userLabel()) || "";
 
     root.innerHTML = `
@@ -70,7 +70,7 @@
                   .join("")}</div>`
               : `<p class="panel-empty">אין אירועים מתוכננים בשבועיים הקרובים</p>`
           }
-          ${openTasks ? `<button class="link" data-go="plan">${openTasks} משימות והכנות פתוחות בתוכנית</button>` : ""}
+          ${openTasks ? `<button class="link" data-go="plan">${openTasks} משימות פתוחות בתוכנית</button>` : ""}
         </section>
         <section class="panel">
           <div class="panel-head"><h2>${K.icon("clock", 18)} מעקבים להיום</h2><span class="count">${follow.length}</span></div>

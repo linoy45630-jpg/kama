@@ -639,3 +639,4 @@ fieldset:disabled .chips button { display: none; }
 .checklist li .drag-h { margin-left: 2px; }
 body:has(.dragging) { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .le-grid > [data-list="tasks"] { grid-column: 1 / -1; }
+.le-grid > [data-list="participants"] { grid-column: 1 / -1; }

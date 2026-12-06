@@ -91,7 +91,7 @@
   K.eventWhen = whenLabel;
 
   const taskProgress = (e) => {
-    const all = [...(e.preparations || []), ...(e.tasks || [])].filter((t) => t.text);
+    const all = (e.tasks || []).filter((t) => t.text);
     return { done: all.filter((t) => t.done).length, total: all.length };
   };
 
@@ -419,7 +419,6 @@
           `משימות ${pr.total ? `<span class="count">${pr.done}/${pr.total}</span>` : ""}`,
           (e.tasks || []).length ? checklistHtml("tasks", e.tasks, ro) : ""
         )}
-        ${sec("הכנות נדרשות", (e.preparations || []).length ? checklistHtml("preparations", e.preparations, ro) : "")}
         ${sec(
           `משתתפים <span class="count">${(e.participants || []).length}</span>`,
           (e.participants || []).length ? `<ul class="people">${e.participants.map((p) => `<li><b>${K.esc(p.name)}</b>${p.role ? `<small>${K.esc(p.role)}</small>` : ""}</li>`).join("")}</ul>` : ""
@@ -479,7 +478,8 @@
           delete copy.updatedAt;
           delete copy.updatedBy;
           copy.title = (copy.title || "") + " (עותק)";
-          ["tasks", "preparations"].forEach((k) => (copy[k] = (copy[k] || []).map((t) => ({ ...t, done: false }))));
+          copy.tasks = [...(copy.tasks || []), ...(copy.preparations || [])].map((t) => ({ ...t, done: false }));
+          copy.preparations = [];
           api.close(true);
           openEditor(null, copy);
         };
@@ -498,7 +498,6 @@
   /* ---------------- עריכה ---------------- */
   const LISTS = {
     participants: { title: "משתתפים", add: "הוספת משתתף", fields: [["name", "שם", 2], ["role", "תפקיד / שיוך", 2]] },
-    preparations: { title: "הכנות נדרשות", add: "הוספת הכנה", check: true, fields: [["text", "מה צריך להכין", 4]] },
     tasks: { title: "משימות", add: "הוספת משימה", check: true, fields: [["text", "משימה", 3], ["owner", "אחראי/ת", 2], ["due", "עד תאריך", 2, "date"]] },
   };
 
@@ -539,6 +538,7 @@
     const org = K.org();
     e = e ? JSON.parse(JSON.stringify(e)) : { timeType: "date", mode: "physical", scope: "unit", status: "planned", date: K.today(), ...preset };
     if (preset.date && !preset.timeType) e.timeType = "date";
+    if ((e.preparations || []).length) e.tasks = [...(e.tasks || []), ...e.preparations];
     const ids = e.targetIds || [];
     const orgHint = !org.companies.length
       ? `<p class="hint-box">${K.icon("alert", 16)} כדי לשייך אירוע לפלגות או לצוותים, צריך קודם להגדיר את מבנה היחידה ב<a href="#/settings" data-close-link>הגדרות</a>.</p>`
@@ -601,7 +601,6 @@
 
         <div class="le-grid">
           ${listEditor("tasks", e.tasks)}
-          ${listEditor("preparations", e.preparations)}
           ${listEditor("participants", e.participants)}
         </div>
         <datalist id="dl-roles">${roles.map((r) => `<option value="${K.esc(r)}">`).join("")}</datalist>
@@ -705,6 +704,7 @@
               ? [...form.querySelectorAll('[name="tt"]:checked')].map((i) => i.value)
               : [];
           Object.keys(LISTS).forEach((k) => (data[k] = collect(k)));
+          data.preparations = [];
           const s = span(data)[0];
           if (s && s !== "9999-12-31") {
             ui.month = ym(s);
@@ -766,7 +766,6 @@
       ["מיקום / קישור", 26],
       ["סטטוס", 10],
       ["משימות", 40],
-      ["הכנות נדרשות", 40],
 
       ["משתתפים", 34],
       ["הערות", 34],
@@ -786,7 +785,6 @@
         { v: e.mode === "zoom" ? e.link || "" : e.location || "", s: S.text },
         { v: STATUSES[e.status || "planned"], s: S.text },
         { v: lines(e.tasks, check), s: S.text },
-        { v: lines(e.preparations, check), s: S.text },
         { v: lines(e.participants, (p) => p.name + (p.role ? " – " + p.role : "")), s: S.text },
         { v: e.notes || "", s: S.text },
       ])
@@ -816,7 +814,7 @@
     icon: "calendar",
     order: 20,
     collections: [COL],
-    module: "לוח אירועים, משימות והכנות",
+    module: "לוח אירועים ומשימות",
     render,
     update,
   });
