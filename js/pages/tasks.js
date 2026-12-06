@@ -78,10 +78,10 @@
         </div>
       </div>
       <form class="tk-add" id="tk-add" autocomplete="off">
-        <span class="tk-add-ic">${K.icon("plus", 20)}</span>
-        <input name="text" placeholder="משימה חדשה… (Enter להוספה)" aria-label="משימה חדשה">
-        <input type="date" name="due" aria-label="תאריך יעד" title="תאריך יעד (לא חובה)">
-        <button class="btn primary sm">הוספה</button>
+        <input name="text" placeholder="הוספת משימה…" aria-label="משימה חדשה" enterkeyhint="done">
+        <input type="date" name="due" class="tk-due-hidden" tabindex="-1" aria-hidden="true">
+        <button type="button" class="tk-date-btn" id="tk-date-btn" title="תאריך יעד (לא חובה)">${K.icon("calendar", 18)}<span></span></button>
+        <button class="tk-add-btn" aria-label="הוספה">${K.icon("plus", 22)}</button>
       </form>
       <ul class="tk-list" id="tk-open"></ul>
       <div id="tk-done-wrap"></div>`;
@@ -94,8 +94,27 @@
       const minOrder = open.reduce((m, t) => Math.min(m, t.order ?? 0), 0);
       K.store.addTo(col(), { text, due: f.elements.due.value || "", notes: "", done: false, order: minOrder - 1 });
       f.reset();
+      showDate();
       f.elements.text.focus();
     };
+    // כפתור תאריך קומפקטי במקום שדה תאריך מלא
+    const dueIn = el.querySelector('#tk-add [name="due"]');
+    const dateBtn = el.querySelector("#tk-date-btn");
+    const showDate = () => {
+      const v = dueIn.value;
+      dateBtn.classList.toggle("has", !!v);
+      dateBtn.querySelector("span").textContent = v ? (v === K.today() ? "היום" : v === K.addDays(null, 1) ? "מחר" : `${K.DAYS[K.parseISO(v).getDay()]} ${K.parseISO(v).getDate()}.${K.parseISO(v).getMonth() + 1}`) : "";
+      dateBtn.title = v ? "תאריך יעד: " + K.fmtDate(v) + " (לחיצה לשינוי)" : "תאריך יעד (לא חובה)";
+    };
+    dateBtn.onclick = () => {
+      try {
+        dueIn.showPicker();
+      } catch (e) {
+        dueIn.focus();
+        dueIn.click();
+      }
+    };
+    dueIn.onchange = showDate;
     el.addEventListener("click", onClick);
     // כפתורי התאריך המהירים מטופלים ב-pointerdown, כדי שלא "ייבלעו" כשהשדה הפתוח נשמר ברגע היציאה ממנו
     el.addEventListener("pointerdown", (e) => {
