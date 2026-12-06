@@ -3,51 +3,62 @@ rules_version = '2';
 // חוקי האבטחה של מסד הנתונים. הם נאכפים בשרת של Firebase,
 // ולכן גם מי שמגיע לכתובת האתר לא יכול לקרוא או לשנות נתונים בלי הרשאה.
 //
-// ⚠️ לפני ההעלאה: להחליף את מספר הטלפון והמייל שב-isOwner במספר/מייל שלך
-// (טלפון בפורמט בינלאומי, למשל +972501234567).
+// שלוש רמות:
+//   מנהלת – כל ההרשאות + ניהול רשימת המורשים (מוגדרת כאן בקוד)
+//   עריכה – קריאה, הוספה, עריכה ומחיקה של נתונים
+//   צפייה – קריאה בלבד
+// את רשימות העריכה והצפייה המנהלת מנהלת מתוך האתר (הגדרות › מי יכול להיכנס).
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // המנהלת – תמיד מורשית, והיחידה שיכולה לערוך את רשימת המורשים
-    function isOwner() {
-      return request.auth != null && (
-        request.auth.token.get('phone_number', '') in ['+972500000000'] ||
-        (request.auth.token.get('email', '') in ['your.name@gmail.com']
-          && request.auth.token.get('email_verified', false) == true)
-      );
+    function myEmail() {
+      return request.auth.token.get('email', '').lower();
     }
 
-    function accessDoc() {
+    function signedIn() {
+      return request.auth != null && request.auth.token.get('email_verified', false) == true;
+    }
+
+    function isOwner() {
+      return signedIn() && myEmail() in ['linoy45630@gmail.com'];
+    }
+
+    function access() {
       return get(/databases/$(database)/documents/settings/access).data;
     }
 
-    // משתמשים שהמנהלת הוסיפה במסך ההגדרות
-    function isAllowed() {
-      return isOwner() || (
-        request.auth != null &&
-        exists(/databases/$(database)/documents/settings/access) && (
-          request.auth.token.get('phone_number', '') in accessDoc().get('phones', []) ||
-          (request.auth.token.get('email', '') in accessDoc().get('emails', [])
-            && request.auth.token.get('email_verified', false) == true)
-        )
-      );
+    function hasAccessDoc() {
+      return exists(/databases/$(database)/documents/settings/access);
     }
 
+    function isEditor() {
+      return isOwner() || (signedIn() && hasAccessDoc() && myEmail() in access().get('editors', []));
+    }
+
+    function canRead() {
+      return isEditor() || (signedIn() && hasAccessDoc() && myEmail() in access().get('viewers', []));
+    }
+
+    // רשימת המורשים: כל מורשה יכול לקרוא (כדי לדעת מה ההרשאה שלו), רק המנהלת משנה
     match /settings/access {
-      allow read: if isAllowed();
+      allow read: if canRead();
       allow write: if isOwner();
     }
 
+    // הגדרות כלליות (רשימת סטטוסים)
     match /settings/app {
-      allow read, write: if isAllowed();
+      allow read: if canRead();
+      allow write: if isEditor();
     }
 
+    // מעקב פניות
     match /pniyot/{id} {
-      allow read, write: if isAllowed();
+      allow read: if canRead();
+      allow write: if isEditor();
     }
 
     // עמודים עתידיים: כל אוסף חדש יתווסף כאן באותה צורה, למשל:
-    // match /otherCollection/{id} { allow read, write: if isAllowed(); }
+    // match /otherCollection/{id} { allow read: if canRead(); allow write: if isEditor(); }
   }
 }

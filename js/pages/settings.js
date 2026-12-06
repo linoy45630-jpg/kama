@@ -3,25 +3,13 @@
   "use strict";
   const LOCKED = ["צריכה לטפל", "נסגרה"];
   let root;
-  let access = null;
 
   const statuses = () => (K.state.settings.statuses && K.state.settings.statuses.length ? K.state.settings.statuses.slice() : K.DEFAULT_STATUSES.slice());
 
   function render(el) {
     root = el;
-    access = null;
     el.addEventListener("click", onClick);
     el.addEventListener("change", onChange);
-    update();
-    if (K.store.mode === "cloud" && K.store.isOwner()) loadAccess();
-  }
-
-  async function loadAccess() {
-    try {
-      access = await K.store.getAccess();
-    } catch (e) {
-      access = { error: e.code === "permission-denied" ? "אין לך הרשאה לנהל משתמשים" : e.message };
-    }
     update();
   }
 
@@ -33,9 +21,9 @@
     const cloud = K.store.mode === "cloud";
 
     root.innerHTML = `
-      <div class="page-head"><div><h1>הגדרות</h1><p class="sub">${cloud ? "מחוברת כ-" + K.esc(K.store.userLabel()) : "מצב מקומי"}</p></div></div>
+      <div class="page-head"><div><h1>הגדרות</h1><p class="sub">${cloud ? `מחובר/ת כ-<bdi dir="ltr">${K.esc(K.store.userLabel())}</bdi> · הרשאה: ${K.ROLE_LABEL[K.role]}` : "מצב מקומי"}</p></div></div>
 
-      <section class="panel">
+      ${K.canEdit() ? `<section class="panel">
         <div class="panel-head"><h2>סטטוסי טיפול</h2></div>
         <p class="panel-note">הרשימה שמופיעה בבחירת הסטטוס. שינוי שם מעדכן גם את כל הפניות עם הסטטוס הזה.
           לסטטוסים "צריכה לטפל" ו"נסגרה" יש משמעות מיוחדת (צבעים וסינון), ולכן אי אפשר לשנות או למחוק אותם.</p>
@@ -55,7 +43,7 @@
             .join("")}
         </ul>
         <form class="inline-add" data-form="status"><input name="v" placeholder="סטטוס חדש…" required><button class="btn primary sm">${K.icon("plus", 16)}הוספה</button></form>
-      </section>
+      </section>` : ""}
 
       ${cloud ? accessHtml() : localHtml()}
 
@@ -63,9 +51,9 @@
         <div class="panel-head"><h2>נתונים</h2></div>
         <div class="btn-col">
           <button class="btn ghost" data-act="export">${K.icon("download", 18)}ייצוא מעקב הפניות לאקסל</button>
-          <button class="btn ghost" data-act="import">${K.icon("upload", 18)}ייבוא פניות מקובץ אקסל</button>
+          ${K.canEdit() ? `<button class="btn ghost" data-act="import">${K.icon("upload", 18)}ייבוא פניות מקובץ אקסל</button>` : ""}
           <button class="btn ghost" data-act="backup">${K.icon("file", 18)}הורדת גיבוי מלא (JSON)</button>
-          <button class="btn ghost" data-act="restore">${K.icon("upload", 18)}שחזור מגיבוי JSON</button>
+          ${K.canEdit() ? `<button class="btn ghost" data-act="restore">${K.icon("upload", 18)}שחזור מגיבוי JSON</button>` : ""}
         </div>
         <input type="file" id="set-xlsx" accept=".xlsx" hidden>
         <input type="file" id="set-json" accept=".json,application/json" hidden>
@@ -97,28 +85,42 @@
 
   function accessHtml() {
     if (!K.store.isOwner())
-      return `<section class="panel"><div class="panel-head"><h2>${K.icon("users", 18)} הרשאות</h2></div><p class="panel-note">רק מנהלת המערכת יכולה לנהל את רשימת המורשים.</p></section>`;
-    const o = window.KAMA_CONFIG.owners || {};
-    const owners = [...(o.phones || []).map(K.prettyPhone), ...(o.emails || [])];
-    let inner;
-    if (!access) inner = `<p class="panel-note">טוען…</p>`;
-    else if (access.error) inner = `<p class="panel-note err">${K.esc(access.error)}</p>`;
-    else {
-      const row = (v, type, label) => `<li><span>${K.esc(label)}</span><button class="icon-btn sm" data-delacc="${type}" data-v="${K.esc(v)}" aria-label="הסרה">${K.icon("trash", 16)}</button></li>`;
-      inner = `
-        <h3 class="sub-h">טלפונים מורשים (כניסה ב-SMS)</h3>
-        <ul class="acc-list">${access.phones.map((p) => row(p, "phones", K.prettyPhone(p))).join("") || `<li class="muted">אין</li>`}</ul>
-        <form class="inline-add" data-form="phone"><input name="v" type="tel" dir="ltr" placeholder="050-0000000" required><button class="btn primary sm">${K.icon("plus", 16)}הוספה</button></form>
-        <h3 class="sub-h">חשבונות Google מורשים</h3>
-        <ul class="acc-list">${access.emails.map((e) => row(e, "emails", e)).join("") || `<li class="muted">אין</li>`}</ul>
-        <form class="inline-add" data-form="email"><input name="v" type="email" dir="ltr" placeholder="name@gmail.com" required><button class="btn primary sm">${K.icon("plus", 16)}הוספה</button></form>`;
-    }
+      return `<section class="panel"><div class="panel-head"><h2>${K.icon("users", 18)} ההרשאה שלך</h2></div>
+        <p class="panel-note">${K.role === "viewer" ? "יש לך הרשאת <b>צפייה בלבד</b>: אפשר לראות פניות ולייצא לאקסל, אבל לא להוסיף או לשנות." : "יש לך הרשאת <b>עריכה</b>: אפשר להוסיף, לערוך ולמחוק פניות."}
+        את ההרשאות מנהלת מנהלת המערכת.</p></section>`;
+    const acc = K.access || { editors: [], viewers: [] };
+    const owners = ((window.KAMA_CONFIG.owners || {}).emails || []).map((e) => e.toLowerCase());
+    const users = [...acc.editors.map((e) => [e, "editor"]), ...acc.viewers.filter((e) => !acc.editors.includes(e)).map((e) => [e, "viewer"])].sort((a, b) =>
+      a[0].localeCompare(b[0])
+    );
+    const roleSel = (v, attrs) =>
+      `<select ${attrs}><option value="viewer" ${v === "viewer" ? "selected" : ""}>צפייה בלבד</option><option value="editor" ${v === "editor" ? "selected" : ""}>עריכה</option></select>`;
     return `<section class="panel">
-      <div class="panel-head"><h2>${K.icon("users", 18)} מי יכול להיכנס</h2></div>
-      <p class="panel-note">רק מספרים וחשבונות שברשימה יכולים להתחבר ולראות נתונים. ההרשאה נבדקת בשרת.
-      מנהלות קבועות (מוגדרות בקובץ ההגדרות ובחוקי האבטחה): ${owners.map((x) => `<bdi dir="ltr">${K.esc(x)}</bdi>`).join(", ") || "—"}</p>
-      ${inner}
+      <div class="panel-head"><h2>${K.icon("users", 18)} מי יכול להיכנס</h2><span class="count">${users.length + owners.length}</span></div>
+      <p class="panel-note">רק חשבונות Google שברשימה יכולים להתחבר ולראות נתונים, וההרשאה נבדקת בשרת.
+        <b>צפייה בלבד</b>: רואים את הפניות ויכולים לייצא לאקסל. <b>עריכה</b>: יכולים גם להוסיף, לערוך ולמחוק.
+        שינוי הרשאה חל מיד, גם על מי שכבר מחובר.</p>
+      <ul class="acc-list">
+        ${owners.map((e) => `<li class="acc-row"><span class="acc-email">${K.esc(e)}</span><span class="role-pill">מנהלת</span><span style="width:32px"></span></li>`).join("")}
+        ${users
+          .map(
+            ([e, r]) => `<li class="acc-row"><span class="acc-email">${K.esc(e)}</span>${roleSel(r, `data-role="${K.esc(e)}" aria-label="הרשאה"`)}
+            <button class="icon-btn sm" data-delacc="${K.esc(e)}" aria-label="הסרה">${K.icon("trash", 16)}</button></li>`
+          )
+          .join("")}
+      </ul>
+      <form class="inline-add" data-form="email"><input name="v" type="email" dir="ltr" placeholder="name@gmail.com" required>${roleSel("viewer", 'name="role" aria-label="הרשאה"')}<button class="btn primary sm">${K.icon("plus", 16)}הוספה</button></form>
     </section>`;
+  }
+
+  /** שמירת תפקיד למייל (null = הסרה) */
+  async function setRole(email, role) {
+    const acc = K.access || { editors: [], viewers: [] };
+    const editors = acc.editors.filter((e) => e !== email);
+    const viewers = acc.viewers.filter((e) => e !== email);
+    if (role === "editor") editors.push(email);
+    if (role === "viewer") viewers.push(email);
+    await K.store.saveAccess({ editors, viewers });
   }
 
   async function saveStatuses(list, renames = []) {
@@ -143,14 +145,13 @@
         idx >= 0 ? st.splice(idx, 0, v) : st.push(v);
         await saveStatuses(st);
         K.toast("הסטטוס נוסף", "ok");
-      } else {
-        const type = form.dataset.form === "phone" ? "phones" : "emails";
-        const val = type === "phones" ? K.normPhone(v) : v.toLowerCase();
-        if (type === "phones" && !/^\+972\d{8,9}$/.test(val)) return K.toast("מספר טלפון לא תקין", "error");
-        if (!access[type].includes(val)) access[type].push(val);
-        await K.store.saveAccess(access);
+      } else if (form.dataset.form === "email") {
+        const email = v.toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return K.toast("כתובת המייל לא תקינה", "error");
+        const owners = ((window.KAMA_CONFIG.owners || {}).emails || []).map((e) => e.toLowerCase());
+        if (owners.includes(email)) return K.toast("זו כתובת של מנהלת המערכת", "error");
+        await setRole(email, form.elements.role.value);
         K.toast("נוסף לרשימת המורשים", "ok");
-        update();
       }
     } catch (err) {
       K.onStoreError(err);
@@ -175,12 +176,11 @@
       return saveStatuses(st).catch(K.onStoreError);
     }
     if (b.dataset.delacc) {
-      const type = b.dataset.delacc;
-      if (!(await K.confirm(`להסיר את ${type === "phones" ? K.prettyPhone(b.dataset.v) : b.dataset.v} מרשימת המורשים?`, { okText: "הסרה", danger: true }))) return;
-      access[type] = access[type].filter((x) => x !== b.dataset.v);
+      const email = b.dataset.delacc;
+      if (!(await K.confirm(`להסיר את ${email} מרשימת המורשים? הגישה תיחסם מיד.`, { okText: "הסרה", danger: true }))) return;
       try {
-        await K.store.saveAccess(access);
-        update();
+        await setRole(email, null);
+        K.toast("הוסר מרשימת המורשים");
       } catch (err) {
         K.onStoreError(err);
       }
@@ -200,6 +200,16 @@
   }
 
   async function onChange(e) {
+    const rs = e.target.closest("[data-role]");
+    if (rs) {
+      try {
+        await setRole(rs.dataset.role, rs.value);
+        K.toast(`ההרשאה של ${rs.dataset.role} עודכנה`, "ok");
+      } catch (err) {
+        K.onStoreError(err);
+      }
+      return;
+    }
     const inp = e.target.closest("[data-rename]");
     if (!inp) return;
     const st = statuses();

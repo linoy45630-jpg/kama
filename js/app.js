@@ -4,6 +4,8 @@
   const app = document.getElementById("app");
   let current = null;
   let unsubs = [];
+  let loginMsg = "";
+  let timersStarted = false;
 
   /* ---------------- מעטפת ---------------- */
   function shellHtml() {
@@ -20,12 +22,12 @@
           <div class="brand"><div class="logo">קמ״ה</div><div><b>מערכת קמ״ה</b><small>ניהול התחום</small></div></div>
           <nav class="nav">${links}</nav>
           <div class="side-foot">
-            ${cloud ? `<span class="sync-dot" id="sync-dot"></span><span>${K.esc(K.store.userLabel())}</span>` : `<span class="local-pill">מצב מקומי</span>`}
+            ${cloud ? `<span class="role-slot"></span><span class="sync-dot" id="sync-dot"></span><span>${K.esc(K.store.userLabel())}</span>` : `<span class="local-pill">מצב מקומי</span>`}
           </div>
         </aside>
         <header class="topbar">
           <div class="brand"><div class="logo sm">קמ״ה</div><b id="top-title"></b></div>
-          ${cloud ? `<span class="sync-dot" id="sync-dot-m"></span>` : `<span class="local-pill">מקומי</span>`}
+          ${cloud ? `<span class="top-right"><span class="role-slot"></span><span class="sync-dot" id="sync-dot-m"></span></span>` : `<span class="local-pill">מקומי</span>`}
         </header>
         <main id="main"></main>
         <nav class="tabbar">${links}</nav>
@@ -62,17 +64,51 @@
   }
   K.refresh = refresh;
 
+  function updateRoleSlots() {
+    document.querySelectorAll(".role-slot").forEach((el) => {
+      el.innerHTML = K.role === "viewer" ? `<span class="role-pill">צפייה בלבד</span>` : "";
+    });
+  }
+
+  /** ניתוק משתמש שההרשאה שלו הוסרה */
+  function kick() {
+    loginMsg = `ההרשאה של ${K.store.userLabel()} הוסרה או לא קיימת. אם זו טעות – פני למנהלת המערכת.`;
+    K.store.signOut();
+  }
+
   function startApp() {
     app.innerHTML = shellHtml();
     unsubs.forEach((u) => u && u());
     unsubs = [];
     let firstData = false;
+    const cloud = K.store.mode === "cloud";
+    K.role = cloud ? (K.store.isOwner() ? "owner" : "none") : "owner";
+    updateRoleSlots();
+    document.querySelectorAll(".sync-dot").forEach((d) => d.classList.toggle("off", !navigator.onLine));
     const onErr = (e) => {
       console.error(e);
       if (e.code === "permission-denied") {
+        if (cloud && !K.store.isOwner()) return kick();
         K.toast("אין הרשאת גישה לנתונים", "error");
       }
     };
+    if (cloud)
+      unsubs.push(
+        K.store.subscribeAccess((acc) => {
+          K.access = acc;
+          const r = K.computeRole(K.store, acc);
+          if (r === "none") return kick();
+          const changed = r !== K.role;
+          K.role = r;
+          updateRoleSlots();
+          if (!firstData) return;
+          if (changed) {
+            K.toast(`ההרשאה שלך עודכנה: ${K.ROLE_LABEL[r]}`);
+            route();
+          }
+          refresh();
+        }, onErr)
+      );
     unsubs.push(
       K.store.subscribePniyot((list) => {
         K.state.pniyot = list;
@@ -89,6 +125,8 @@
         if (firstData) refresh();
       }, onErr)
     );
+    if (timersStarted) return;
+    timersStarted = true;
     // מעבר יום (האתר פתוח לאורך זמן) – לרענן צבעים ומונים
     let day = K.today();
     setInterval(() => {
@@ -240,7 +278,6 @@
     }
     window.addEventListener("hashchange", route);
     if (!K.store.needsAuth) return startApp();
-    let loginMsg = "";
     K.store.onAuth(async (user) => {
       if (!user) {
         showLogin(loginMsg);

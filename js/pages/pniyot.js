@@ -116,9 +116,9 @@
           <p class="sub" id="pn-sub"></p>
         </div>
         <div class="head-actions">
-          <button class="btn ghost" data-act="import" title="ייבוא מקובץ Excel">${K.icon("upload", 18)}<span>ייבוא</span></button>
+          ${K.canEdit() ? `<button class="btn ghost" data-act="import" title="ייבוא מקובץ Excel">${K.icon("upload", 18)}<span>ייבוא</span></button>` : ""}
           <button class="btn ghost" data-act="export" title="ייצוא לקובץ Excel">${K.icon("download", 18)}<span>ייצוא לאקסל</span></button>
-          <button class="btn primary hide-mobile" data-act="new">${K.icon("plus", 18)}<span>פנייה חדשה</span></button>
+          ${K.canEdit() ? `<button class="btn primary hide-mobile" data-act="new">${K.icon("plus", 18)}<span>פנייה חדשה</span></button>` : ""}
         </div>
       </div>
       <div class="seg" id="pn-views" role="tablist"></div>
@@ -131,7 +131,7 @@
       <div class="legend">
         ${["overdue", "today", "closed", "todo", "progress"].map((k) => `<span class="lg st-${k}"><i></i>${K.STATE_LABEL[k]}</span>`).join("")}
       </div>
-      <button class="fab" data-act="new" aria-label="פנייה חדשה">${K.icon("plus", 26)}</button>
+      ${K.canEdit() ? `<button class="fab" data-act="new" aria-label="פנייה חדשה">${K.icon("plus", 26)}</button>` : ""}
       <input type="file" id="pn-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>`;
 
     const q = el.querySelector("#pn-q");
@@ -196,8 +196,8 @@
       box.innerHTML = `<div class="empty">
         ${K.icon("inbox", 40)}
         <h3>${empty ? "עוד אין פניות" : "לא נמצאו פניות"}</h3>
-        <p>${empty ? "אפשר להוסיף פנייה חדשה או לייבא את קובץ האקסל הקיים." : "נסי לשנות את הסינון או את החיפוש."}</p>
-        ${empty ? `<div class="row-btns"><button class="btn primary" data-act="new">${K.icon("plus", 18)}פנייה חדשה</button><button class="btn ghost" data-act="import">${K.icon("upload", 18)}ייבוא מאקסל</button></div>` : ""}
+        <p>${empty ? (K.canEdit() ? "אפשר להוסיף פנייה חדשה או לייבא את קובץ האקסל הקיים." : "כשיתווספו פניות הן יופיעו כאן.") : "נסי לשנות את הסינון או את החיפוש."}</p>
+        ${empty && K.canEdit() ? `<div class="row-btns"><button class="btn primary" data-act="new">${K.icon("plus", 18)}פנייה חדשה</button><button class="btn ghost" data-act="import">${K.icon("upload", 18)}ייבוא מאקסל</button></div>` : ""}
       </div>`;
       return;
     }
@@ -209,7 +209,7 @@
           <td class="c-name"><b>${K.esc(p.name)}</b>${p.unit ? `<small>${K.esc(p.unit)}</small>` : ""}</td>
           <td class="c-text"><div class="clamp">${K.esc(p.problem)}</div></td>
           <td class="c-case">${K.esc(p.caseNumber)}</td>
-          <td class="c-status"><select class="status-sel" data-status="${K.esc(p.id)}" aria-label="סטטוס">${statusOptions(p.status)}</select></td>
+          <td class="c-status"><select class="status-sel" data-status="${K.esc(p.id)}" aria-label="סטטוס" ${K.canEdit() ? "" : "disabled"}>${statusOptions(p.status)}</select></td>
           <td class="c-text"><div class="clamp">${K.esc(p.handlers)}</div></td>
           <td class="c-fu">${followHtml(p)}</td>
           <td class="c-text c-notes"><div class="clamp">${K.esc(p.notes)}</div></td>
@@ -233,7 +233,7 @@
             ${p.date ? `<span>נפתחה ${K.fmtDate(p.date)}</span>` : ""}
           </div>
           <div class="pc-actions">
-            <select class="status-sel" data-status="${K.esc(p.id)}" aria-label="סטטוס">${statusOptions(p.status)}</select>
+            <select class="status-sel" data-status="${K.esc(p.id)}" aria-label="סטטוס" ${K.canEdit() ? "" : "disabled"}>${statusOptions(p.status)}</select>
             ${p.phone ? `<a class="icon-btn" href="${K.telLink(p.phone)}" aria-label="חיוג">${K.icon("phone", 18)}</a><a class="icon-btn wa" href="${K.waLink(p.phone)}" target="_blank" rel="noopener" aria-label="וואטסאפ">${K.icon("chat", 18)}</a>` : ""}
           </div>
         </article>`;
@@ -252,9 +252,9 @@
     const act = e.target.closest("[data-act]");
     if (act) {
       const a = act.dataset.act;
-      if (a === "new") openEditor(null);
+      if (a === "new" && K.canEdit()) openEditor(null);
       if (a === "export") exportXlsx();
-      if (a === "import") root.querySelector("#pn-file").click();
+      if (a === "import" && K.canEdit()) root.querySelector("#pn-file").click();
       return;
     }
     if (e.target.closest("select, a, button, input")) return;
@@ -263,7 +263,7 @@
   }
   function onChange(e) {
     const sel = e.target.closest("[data-status]");
-    if (!sel) return;
+    if (!sel || !K.canEdit()) return;
     K.store.update(sel.dataset.status, { status: sel.value });
     K.toast("הסטטוס עודכן");
   }
@@ -315,6 +315,8 @@
   }
 
   function openEditor(p) {
+    const ro = !K.canEdit();
+    if (!p && ro) return;
     const isNew = !p;
     p = p || { date: K.today(), status: TODO };
     const order = ["name", "unit", "date", "personalNumber", "phone", "caseNumber", "problem", "content", "status", "handlers", "followUp", "notes"];
@@ -327,11 +329,13 @@
     K.modal({
       title: isNew ? "פנייה חדשה" : p.name || "עריכת פנייה",
       wide: true,
-      body: `<form class="form-grid" id="pn-form" novalidate>
+      body: `${ro ? `<p class="ro-note">${K.icon("lock", 16)} יש לך הרשאת צפייה בלבד</p>` : ""}<form id="pn-form" novalidate><fieldset class="form-grid" ${ro ? "disabled" : ""}>
           ${order.map((k) => fieldHtml(byKey[k], p)).join("")}
           <div class="field full closed-hint" hidden><div class="hint">${K.icon("alert", 16)} הפנייה מסומנת כסגורה אבל עדיין יש לה תאריך מעקב, ולכן היא תמשיך להופיע כמעקב. <button type="button" class="link" data-clear-fu>ניקוי תאריך המעקב</button></div></div>
-        </form>${meta}`,
-      footer: `${isNew ? "" : `<button class="btn danger-ghost" data-del>${K.icon("trash", 18)}מחיקה</button>`}
+        </fieldset></form>${meta}`,
+      footer: ro
+        ? `<span class="grow"></span><button class="btn ghost" data-cancel>סגירה</button>`
+        : `${isNew ? "" : `<button class="btn danger-ghost" data-del>${K.icon("trash", 18)}מחיקה</button>`}
         <span class="grow"></span>
         <button class="btn ghost" data-cancel>ביטול</button>
         <button class="btn primary" data-save>${K.icon("check", 18)}שמירה</button>`,
@@ -341,7 +345,7 @@
         const fu = form.querySelector("#f-followUp");
         const stSel = form.querySelector("#f-status");
         const hint = form.querySelector(".closed-hint");
-        const refreshHint = () => (hint.hidden = !(stSel.value === CLOSED && fu.value));
+        const refreshHint = () => (hint.hidden = ro || !(stSel.value === CLOSED && fu.value));
         refreshHint();
         form.addEventListener("input", () => {
           dirty = true;
@@ -379,6 +383,10 @@
           api.close(true);
           K.toast(isNew ? "הפנייה נוספה" : "השינויים נשמרו", "ok");
         };
+        if (ro) {
+          el.querySelector("[data-cancel]").onclick = () => api.close(true);
+          return;
+        }
         el.querySelector("[data-save]").onclick = save;
         el.querySelector("[data-cancel]").onclick = () => api.close();
         const del = el.querySelector("[data-del]");
@@ -543,6 +551,7 @@
   const dupKey = (p) => [p.date, norm(p.name), norm(p.problem)].join("|");
 
   async function importFile(file) {
+    if (!K.canEdit()) return;
     let res;
     try {
       res = await parseFile(file);

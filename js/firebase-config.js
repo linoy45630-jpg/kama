@@ -9,21 +9,20 @@
  */
 window.KAMA_CONFIG = {
   firebase: {
-    apiKey: "YOUR_API_KEY",
-    authDomain: "YOUR_PROJECT.firebaseapp.com",
-    projectId: "YOUR_PROJECT",
-    storageBucket: "YOUR_PROJECT.appspot.com",
-    messagingSenderId: "",
-    appId: ""
+    apiKey: "AIzaSyC6ynENW61ltrbr7f_gE7DwhR9aeIeebZo",
+    authDomain: "kama-ec2b6.firebaseapp.com",
+    projectId: "kama-ec2b6",
+    storageBucket: "kama-ec2b6.firebasestorage.app",
+    messagingSenderId: "449854633956",
+    appId: "1:449854633956:web:abcb2af04a284cdac739f1"
   },
 
-  // שיטות הכניסה שיוצגו במסך ההתחברות: "phone" (קוד SMS) ו/או "google"
-  authMethods: ["phone", "google"],
+  // שיטות הכניסה שיוצגו במסך ההתחברות: "google" ו/או "phone" (קוד SMS, דורש תוכנית Blaze)
+  authMethods: ["google"],
 
-  // מנהלות המערכת (רק הן רואות את מסך ניהול ההרשאות).
-  // חשוב: אותם ערכים צריכים להופיע גם בקובץ firestore.rules – שם נאכפת ההרשאה בפועל.
+  // מנהלת המערכת: רואה את מסך ניהול ההרשאות.
+  // חשוב: אותו מייל צריך להופיע גם בקובץ firestore.rules – שם נאכפת ההרשאה בפועל.
   owners: {
-    phones: ["+972500000000"],
-    emails: ["your.name@gmail.com"]
+    emails: ["linoy45630@gmail.com"]
   }
 };

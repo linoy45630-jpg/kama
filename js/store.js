@@ -95,6 +95,13 @@ window.K = window.K || {};
     userLabel() {
       return "";
     }
+    isOwner() {
+      return true;
+    }
+    subscribeAccess(cb) {
+      cb(null);
+      return () => {};
+    }
   }
 
   /* ===================== Firebase ===================== */
@@ -145,7 +152,7 @@ window.K = window.K || {};
       const u = this.user;
       const o = this.cfg.owners || {};
       if (!u) return false;
-      return (u.phoneNumber && (o.phones || []).includes(u.phoneNumber)) || (u.email && (o.emails || []).map((e) => e.toLowerCase()).includes(u.email.toLowerCase()));
+      return (u.phoneNumber && (o.phones || []).includes(u.phoneNumber)) || (!!u.email && (o.emails || []).map((e) => e.toLowerCase()).includes(u.email.toLowerCase()));
     }
     async sendCode(phoneE164, recaptchaHost) {
       if (this.verifier) {
@@ -251,15 +258,34 @@ window.K = window.K || {};
     async saveSettings(patch) {
       await this.db.doc("settings/app").set(clean(patch), { merge: true });
     }
-    async getAccess() {
-      const d = await this.db.doc("settings/access").get();
-      const v = d.exists ? d.data() : {};
-      return { phones: v.phones || [], emails: v.emails || [] };
+    /** רשימת המורשים: { editors:[], viewers:[] } – מתעדכנת בזמן אמת */
+    subscribeAccess(cb, onErr) {
+      return this.db.doc("settings/access").onSnapshot(
+        (d) => {
+          const v = d.exists ? d.data() : {};
+          cb({ editors: v.editors || [], viewers: v.viewers || [] });
+        },
+        (e) => onErr && onErr(e)
+      );
     }
     async saveAccess(access) {
-      await this.db.doc("settings/access").set({ phones: access.phones, emails: access.emails, updatedAt: Date.now(), updatedBy: this.userLabel() });
+      const norm = (l) => [...new Set(l.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+      await this.db.doc("settings/access").set({ editors: norm(access.editors), viewers: norm(access.viewers), updatedAt: Date.now(), updatedBy: this.userLabel() });
     }
   }
+
+  /** תפקיד המשתמש הנוכחי: owner / editor / viewer / none */
+  K.computeRole = (store, access) => {
+    if (store.isOwner()) return "owner";
+    const email = ((store.user && store.user.email) || "").toLowerCase();
+    if (!access || !email) return "none";
+    if (access.editors.includes(email)) return "editor";
+    if (access.viewers.includes(email)) return "viewer";
+    return "none";
+  };
+  K.role = "owner";
+  K.canEdit = () => K.role === "owner" || K.role === "editor";
+  K.ROLE_LABEL = { owner: "מנהלת", editor: "עריכה", viewer: "צפייה בלבד", none: "ללא הרשאה" };
 
   K.onStoreError = (e) => {
     console.error(e);

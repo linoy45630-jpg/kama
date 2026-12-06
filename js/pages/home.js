@@ -74,8 +74,9 @@
           .join("")}
         <div class="module soon"><span class="m-ico">${K.icon("plus", 22)}</span><span><b>עמודים נוספים</b><small>בקרוב</small></span></div>
       </div>
-      <button class="fab" data-new aria-label="פנייה חדשה">${K.icon("plus", 26)}</button>`;
-    root.querySelector("[data-new]").onclick = () => K.openPniya(null);
+      ${K.canEdit() ? `<button class="fab" data-new aria-label="פנייה חדשה">${K.icon("plus", 26)}</button>` : ""}`;
+    const fab = root.querySelector("[data-new]");
+    if (fab) fab.onclick = () => K.openPniya(null);
   }
 
   K.registerPage({ id: "home", title: "ראשי", icon: "home", order: 0, render, update });
