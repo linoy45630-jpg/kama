@@ -109,7 +109,7 @@
       .filter((e) => (ui.showCancelled || e.status !== "cancelled") && (!ui.mode || e.mode === ui.mode) && matchOrg(e, ui.org, org))
       .filter((e) => {
         if (!q) return true;
-        const hay = [e.title, e.category, e.location, e.notes, scopeLabel(e, org), ...(e.participants || []).map((p) => p.name + " " + p.role), ...(e.responsibilities || []).map((r) => r.area + " " + r.owner)]
+        const hay = [e.title, e.category, e.location, e.notes, scopeLabel(e, org), e.owner, ...(e.participants || []).map((p) => p.name + " " + p.role), ...(e.tasks || []).map((t) => t.text + " " + (t.owner || ""))]
           .join(" ")
           .toLowerCase();
         return hay.includes(q);
@@ -305,6 +305,7 @@
         <span class="tag sc">${K.esc(scopeLabel(e))}</span>
         <span class="tag">${e.mode === "zoom" ? K.icon("video", 13) + " זום" : K.icon("pin", 13) + " " + K.esc(e.location || "פיזי")}</span>
         ${e.category ? `<span class="tag">${K.esc(e.category)}</span>` : ""}
+        ${e.owner ? `<span class="tag">${K.icon("user", 13)} ${K.esc(e.owner)}</span>` : ""}
         ${pr.total ? `<span class="tag prog ${pr.done === pr.total ? "full" : ""}">${K.icon("check", 13)} ${pr.done}/${pr.total}</span>` : ""}
       </div>
     </article>`;
@@ -381,9 +382,9 @@
 
   /* ---------------- תצוגת אירוע ---------------- */
   function checklistHtml(kind, items, ro) {
-    return `<ul class="checklist">${items
+    return `<ul class="checklist" data-sort-list="${kind}">${items
       .map(
-        (t, i) => `<li class="${t.done ? "done" : ""}"><label><input type="checkbox" data-check="${kind}" data-i="${i}" ${t.done ? "checked" : ""} ${ro ? "disabled" : ""}><span>${K.esc(t.text)}</span></label>
+        (t, i) => `<li class="${t.done ? "done" : ""}" data-i="${i}">${ro ? "" : `<span class="drag-h" title="גרירה לשינוי הסדר">${K.icon("grip", 16)}</span>`}<label><input type="checkbox" data-check="${kind}" data-i="${i}" ${t.done ? "checked" : ""} ${ro ? "disabled" : ""}><span>${K.esc(t.text)}</span></label>
         ${t.owner || t.due ? `<small>${[t.owner, t.due ? "עד " + K.fmtDate(t.due) : ""].filter(Boolean).map(K.esc).join(" · ")}</small>` : ""}</li>`
       )
       .join("")}</ul>`;
@@ -404,6 +405,7 @@
         </div>
         <dl class="ed-facts">
           <dt>${K.icon("calendar", 16)} מתי</dt><dd>${K.esc(whenLabel(e, true))}${e.timeType === "date" && !e.startTime ? " · כל היום" : ""}${e.timeType !== "month" && e.timeNote ? ` · ${K.esc(e.timeNote)}` : ""}</dd>
+          ${e.owner ? `<dt>${K.icon("user", 16)} אחראי/ת</dt><dd><b>${K.esc(e.owner)}</b></dd>` : ""}
           <dt>${e.mode === "zoom" ? K.icon("video", 16) + " זום" : K.icon("pin", 16) + " איפה"}</dt>
           <dd>${
             e.mode === "zoom"
@@ -418,12 +420,6 @@
           (e.tasks || []).length ? checklistHtml("tasks", e.tasks, ro) : ""
         )}
         ${sec("הכנות נדרשות", (e.preparations || []).length ? checklistHtml("preparations", e.preparations, ro) : "")}
-        ${sec(
-          "תחומי אחריות",
-          (e.responsibilities || []).length
-            ? `<table class="mini-table"><tbody>${e.responsibilities.map((r) => `<tr><td>${K.esc(r.area)}</td><td><b>${K.esc(r.owner)}</b></td></tr>`).join("")}</tbody></table>`
-            : ""
-        )}
         ${sec(
           `משתתפים <span class="count">${(e.participants || []).length}</span>`,
           (e.participants || []).length ? `<ul class="people">${e.participants.map((p) => `<li><b>${K.esc(p.name)}</b>${p.role ? `<small>${K.esc(p.role)}</small>` : ""}</li>`).join("")}</ul>` : ""
@@ -443,14 +439,33 @@
         const c = el.querySelector("[data-close-btn]");
         if (c) c.onclick = () => api.close();
         if (ro) return;
+        // עותק מקומי, כדי שסימונים ושינויי סדר רצופים יישארו עקביים
+        const cur = JSON.parse(JSON.stringify(e0));
+        const bindSort = () =>
+          box.querySelectorAll("[data-sort-list]").forEach((ul) =>
+            K.sortable(ul, {
+              item: "li",
+              onEnd: () => {
+                const kind = ul.dataset.sortList;
+                cur[kind] = [...ul.children].map((li) => cur[kind][+li.dataset.i]);
+                K.store.updateIn(COL, id, { [kind]: cur[kind] });
+                box.innerHTML = body(cur);
+                bindSort();
+              },
+            })
+          );
+        bindSort();
         box.addEventListener("change", (ev) => {
           const cb = ev.target.closest("[data-check]");
           if (!cb) return;
-          const e = (K.state[COL] || []).find((x) => x.id === id);
-          const list = (e[cb.dataset.check] || []).map((t) => ({ ...t }));
-          list[+cb.dataset.i].done = cb.checked;
+          const kind = cb.dataset.check;
+          cur[kind] = (cur[kind] || []).map((t) => ({ ...t }));
+          cur[kind][+cb.dataset.i].done = cb.checked;
           cb.closest("li").classList.toggle("done", cb.checked);
-          K.store.updateIn(COL, id, { [cb.dataset.check]: list });
+          K.store.updateIn(COL, id, { [kind]: cur[kind] });
+          const cnt = box.querySelector(".ed-sec .count");
+          const pr = taskProgress(cur);
+          if (cnt && pr.total) cnt.textContent = `${pr.done}/${pr.total}`;
         });
         el.querySelector("[data-edit]").onclick = () => {
           api.close(true);
@@ -483,7 +498,6 @@
   /* ---------------- עריכה ---------------- */
   const LISTS = {
     participants: { title: "משתתפים", add: "הוספת משתתף", fields: [["name", "שם", 2], ["role", "תפקיד / שיוך", 2]] },
-    responsibilities: { title: "תחומי אחריות", add: "הוספת תחום אחריות", fields: [["area", "תחום", 2], ["owner", "אחראי/ת (בעל תפקיד)", 2]] },
     preparations: { title: "הכנות נדרשות", add: "הוספת הכנה", check: true, fields: [["text", "מה צריך להכין", 4]] },
     tasks: { title: "משימות", add: "הוספת משימה", check: true, fields: [["text", "משימה", 3], ["owner", "אחראי/ת", 2], ["due", "עד תאריך", 2, "date"]] },
   };
@@ -491,6 +505,7 @@
   function rowHtml(kind, item = {}) {
     const def = LISTS[kind];
     return `<div class="lrow" data-row>
+      <span class="drag-h" title="גרירה לשינוי הסדר">${K.icon("grip", 16)}</span>
       ${def.check ? `<input type="checkbox" class="lrow-check" data-f="done" ${item.done ? "checked" : ""} aria-label="בוצע">` : ""}
       ${def.fields
         .map(
@@ -508,7 +523,7 @@
       <div class="le-head"><h3>${def.title}</h3>${
         kind === "participants" ? `<button type="button" class="chip" data-addmany>${K.icon("users", 14)} הוספת רשימה</button>` : ""
       }</div>
-      <div class="le-rows">${(items || []).map((it) => rowHtml(kind, it)).join("")}</div>
+      <div class="le-rows" data-sortable>${(items || []).map((it) => rowHtml(kind, it)).join("")}</div>
       <button type="button" class="chip add-row" data-addrow="${kind}">${K.icon("plus", 14)} ${def.add}</button>
     </section>`;
   }
@@ -541,7 +556,7 @@
       `<div class="seg seg-tight seg-input">${Object.entries(options)
         .map(([v, t]) => `<label><input type="radio" name="${name}" value="${v}" ${value === v ? "checked" : ""}><span>${t}</span></label>`)
         .join("")}</div>`;
-    const roles = suggestions((x) => [...(x.participants || []).map((p) => p.role), ...(x.responsibilities || []).map((r) => r.owner), ...(x.tasks || []).map((t) => t.owner)]);
+    const roles = suggestions((x) => [...(x.participants || []).map((p) => p.role), x.owner, ...(x.tasks || []).map((t) => t.owner)]);
     const cats = suggestions((x) => [x.category]);
     let dirty = false;
 
@@ -552,6 +567,7 @@
         <div class="form-grid">
           <div class="field full"><label for="ev-title">שם האירוע *</label><input id="ev-title" name="title" type="text" value="${K.esc(e.title || "")}" placeholder="לדוגמה: אימון פלגתי, כנס מפקדים, ערב גיבוש" autocomplete="off"></div>
           <div class="field"><label for="ev-cat">סוג פעילות</label><input id="ev-cat" name="category" type="text" list="dl-cats" value="${K.esc(e.category || "")}" placeholder="אימון / כנס / טקס…" autocomplete="off"><datalist id="dl-cats">${cats.map((c) => `<option value="${K.esc(c)}">`).join("")}</datalist></div>
+          <div class="field"><label for="ev-owner">אחראי/ת אירוע</label><input id="ev-owner" name="owner" type="text" list="dl-roles" value="${K.esc(e.owner || "")}" placeholder="שם או תפקיד" autocomplete="off"></div>
           <div class="field"><label>סטטוס</label><select name="status">${Object.entries(STATUSES).map(([v, t]) => `<option value="${v}" ${e.status === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
         </div>
 
@@ -586,7 +602,6 @@
         <div class="le-grid">
           ${listEditor("tasks", e.tasks)}
           ${listEditor("preparations", e.preparations)}
-          ${listEditor("responsibilities", e.responsibilities)}
           ${listEditor("participants", e.participants)}
         </div>
         <datalist id="dl-roles">${roles.map((r) => `<option value="${K.esc(r)}">`).join("")}</datalist>
@@ -608,6 +623,7 @@
           form.querySelectorAll("[data-scope]").forEach((f) => (f.hidden = !f.dataset.scope.split(" ").includes(sc)));
         };
         sync();
+        form.querySelectorAll("[data-sortable]").forEach((c) => K.sortable(c, { item: ".lrow", onEnd: () => (dirty = true) }));
         form.addEventListener("input", () => (dirty = true));
         form.addEventListener("change", () => {
           dirty = true;
@@ -650,6 +666,7 @@
           const data = {
             title: g("title"),
             category: g("category"),
+            owner: g("owner"),
             status: g("status"),
             timeType: val("timeType"),
             mode: val("mode"),
@@ -742,6 +759,7 @@
       ["מתי", 24],
       ["תאריך התחלה", 13],
       ["שם האירוע", 30],
+      ["אחראי/ת אירוע", 18],
       ["סוג", 14],
       ["שיוך", 22],
       ["אופן", 8],
@@ -749,7 +767,7 @@
       ["סטטוס", 10],
       ["משימות", 40],
       ["הכנות נדרשות", 40],
-      ["תחומי אחריות", 34],
+
       ["משתתפים", 34],
       ["הערות", 34],
     ];
@@ -761,6 +779,7 @@
         { v: whenLabel(e, true), s: S.text },
         { v: span(e)[0] === "9999-12-31" ? "" : span(e)[0], t: "d", s: S.date },
         { v: e.title || "", s: S.text },
+        { v: e.owner || "", s: S.text },
         { v: e.category || "", s: S.text },
         { v: scopeLabel(e, org), s: S.text },
         { v: MODES[e.mode] || "", s: S.text },
@@ -768,7 +787,6 @@
         { v: STATUSES[e.status || "planned"], s: S.text },
         { v: lines(e.tasks, check), s: S.text },
         { v: lines(e.preparations, check), s: S.text },
-        { v: lines(e.responsibilities, (r) => `${r.area}: ${r.owner}`), s: S.text },
         { v: lines(e.participants, (p) => p.name + (p.role ? " – " + p.role : "")), s: S.text },
         { v: e.notes || "", s: S.text },
       ])

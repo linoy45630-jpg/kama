@@ -628,3 +628,14 @@ fieldset:disabled .chips button { display: none; }
   .ed-facts dd { margin-bottom: 8px; }
   .home-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* גרירה */
+.drag-h { display: inline-grid; place-items: center; width: 22px; height: 30px; flex: none; color: #a8aeb2; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.drag-h:hover { color: var(--ink-2); }
+.dragging { opacity: .95; box-shadow: 0 10px 30px rgba(0,0,0,.18); background: #fff; border-radius: 10px; cursor: grabbing; }
+.drag-ph { border: 2px dashed var(--line-2); border-radius: 10px; background: var(--surface-2); list-style: none; }
+.checklist li { justify-content: flex-start; }
+.checklist li label { flex: 1; }
+.checklist li .drag-h { margin-left: 2px; }
+body:has(.dragging) { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.le-grid > [data-list="tasks"] { grid-column: 1 / -1; }

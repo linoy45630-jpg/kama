@@ -118,6 +118,8 @@ window.K = window.K || {};
     users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 3.5a4 4 0 0 1 0 9M22 21a7 7 0 0 0-4-6.3"/>',
     file: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/>',
     arrow: '<path d="M15 6l-6 6 6 6"/>',
+    grip: '<circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     calendar: '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
     video: '<rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/>',
     pin: '<path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
@@ -126,6 +128,66 @@ window.K = window.K || {};
   };
   K.icon = (name, size = 20) =>
     `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ""}</svg>`;
+
+  /* ---------- גרירה לשינוי סדר (עכבר ומגע) ---------- */
+  K.sortable = (container, { item, handle = ".drag-h", onEnd }) => {
+    if (container._sortable) return;
+    container._sortable = true;
+    container.addEventListener("pointerdown", (e) => {
+      const h = e.target.closest(handle);
+      if (!h || e.button > 0) return;
+      const el = h.closest(item);
+      if (!el || el.parentElement !== container) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const offset = e.clientY - rect.top;
+      const ph = document.createElement(el.tagName);
+      ph.className = "drag-ph";
+      ph.style.height = rect.height + "px";
+      el.before(ph);
+      Object.assign(el.style, { position: "fixed", left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", zIndex: 1000, pointerEvents: "none" });
+      el.classList.add("dragging");
+      const scroller = container.closest(".modal-body") || document.scrollingElement;
+      let lastY = e.clientY;
+      let raf;
+      const autoscroll = () => {
+        const r = scroller === document.scrollingElement ? { top: 0, bottom: innerHeight } : scroller.getBoundingClientRect();
+        const d = lastY < r.top + 50 ? -10 : lastY > r.bottom - 50 ? 10 : 0;
+        if (d) {
+          scroller.scrollTop += d;
+          place(lastY);
+        }
+        raf = requestAnimationFrame(autoscroll);
+      };
+      const place = (y) => {
+        el.style.top = y - offset + "px";
+        const sibs = [...container.children].filter((c) => c !== el && c !== ph);
+        const next = sibs.find((c) => {
+          const b = c.getBoundingClientRect();
+          return y < b.top + b.height / 2;
+        });
+        next ? next.before(ph) : container.appendChild(ph);
+      };
+      const move = (ev) => {
+        lastY = ev.clientY;
+        place(ev.clientY);
+      };
+      const up = () => {
+        cancelAnimationFrame(raf);
+        document.removeEventListener("pointermove", move);
+        document.removeEventListener("pointerup", up);
+        document.removeEventListener("pointercancel", up);
+        ph.replaceWith(el);
+        el.removeAttribute("style");
+        el.classList.remove("dragging");
+        onEnd && onEnd();
+      };
+      document.addEventListener("pointermove", move);
+      document.addEventListener("pointerup", up);
+      document.addEventListener("pointercancel", up);
+      raf = requestAnimationFrame(autoscroll);
+    });
+  };
 
   /* ---------- טוסט ---------- */
   K.toast = (msg, type = "") => {
