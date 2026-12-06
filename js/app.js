@@ -30,9 +30,37 @@
           ${cloud ? `<span class="top-right"><span class="role-slot"></span><span class="sync-dot" id="sync-dot-m"></span></span>` : `<span class="local-pill">מקומי</span>`}
         </header>
         <main id="main"></main>
-        <nav class="tabbar">${links}</nav>
+        <nav class="tabbar">${tabbarHtml()}</nav>
       </div>`;
   }
+
+  /* בטלפון: 4 עמודים ראשונים בסרגל התחתון, והשאר תחת "עוד" */
+  const TABS = 4;
+  function tabbarHtml() {
+    const link = (p) => `<a href="#/${p.id}" data-page="${p.id}">${K.icon(p.icon, 21)}<span>${p.title}</span><b class="nav-badge" data-badge="${p.id}" hidden></b></a>`;
+    if (K.pages.length <= TABS + 1) return K.pages.map(link).join("");
+    return (
+      K.pages.slice(0, TABS).map(link).join("") +
+      `<a href="#" data-more data-page-more>${K.icon("more", 21)}<span>עוד</span><b class="nav-badge" data-badge="__more" hidden></b></a>`
+    );
+  }
+  function openMore() {
+    const rest = K.pages.slice(TABS);
+    K.modal({
+      title: "עוד עמודים",
+      body: `<nav class="more-list">${rest
+        .map((p) => `<a href="#/${p.id}" data-more-link>${K.icon(p.icon, 22)}<span>${p.title}</span><b class="nav-badge" data-badge="${p.id}" ${p.badge && p.badge() ? "" : "hidden"}>${p.badge ? p.badge() : ""}</b></a>`)
+        .join("")}</nav>`,
+      onMount: (el, api) => el.querySelectorAll("[data-more-link]").forEach((a) => a.addEventListener("click", () => api.close(true))),
+    });
+  }
+  document.addEventListener("click", (e) => {
+    const m = e.target.closest("[data-more]");
+    if (m) {
+      e.preventDefault();
+      openMore();
+    }
+  });
 
   function route() {
     const main = document.getElementById("main");
@@ -40,6 +68,7 @@
     const id = location.hash.replace(/^#\/?/, "").split("?")[0] || "home";
     const page = K.pages.find((p) => p.id === id) || K.pages[0];
     document.querySelectorAll("[data-page]").forEach((a) => a.classList.toggle("active", a.dataset.page === page.id));
+    document.querySelectorAll("[data-page-more]").forEach((a) => a.classList.toggle("active", K.pages.indexOf(page) >= TABS));
     document.getElementById("top-title").textContent = page.title;
     document.title = page.title + " · קמ״ה";
     main.innerHTML = "";
@@ -53,13 +82,19 @@
 
   function refresh() {
     if (current && current.update) current.update();
-    K.pages.forEach((p) => {
+    let more = 0;
+    K.pages.forEach((p, i) => {
+      if (p.badge && i >= TABS) more += p.badge() || 0;
       if (!p.badge) return;
       const n = p.badge();
       document.querySelectorAll(`[data-badge="${p.id}"]`).forEach((b) => {
         b.hidden = !n;
         b.textContent = n;
       });
+    });
+    document.querySelectorAll('[data-badge="__more"]').forEach((b) => {
+      b.hidden = !more;
+      b.textContent = more;
     });
   }
   K.refresh = refresh;

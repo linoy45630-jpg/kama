@@ -37,6 +37,7 @@
         ${draggable ? `<span class="drag-h" title="גרירה לשינוי הסדר">${K.icon("grip", 16)}</span>` : `<span class="drag-sp"></span>`}
         <label class="tk-check"><input type="checkbox" data-done ${t.done ? "checked" : ""} aria-label="בוצע"></label>
         <button class="tk-text" data-toggle>${K.esc(t.text)}${t.notes ? `<span class="tk-note-ic" title="יש הערות">${K.icon("file", 13)}</span>` : ""}</button>
+        ${t.org ? `<span class="tk-org">${K.esc(K.orgRefLabel(t.org))}</span>` : ""}
         ${dueBadge(t)}
       </div>
       ${
@@ -53,6 +54,7 @@
                   ${t.due ? `<button type="button" class="chip ghost" data-due="">ללא תאריך</button>` : ""}
                 </div>
               </div>
+              <div class="tk-due-row"><label>שיוך</label>${K.orgSelectHtml('data-f="org" class="tk-org-sel"', t.org || "")}</div>
               <textarea data-f="notes" rows="3" placeholder="הערות ופרטים נוספים…">${K.esc(t.notes || "")}</textarea>
               <div class="tk-edit-foot">
                 <button class="btn danger-ghost sm" data-del>${K.icon("trash", 16)}מחיקה</button>

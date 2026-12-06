@@ -64,6 +64,12 @@ service cloud.firestore {
       allow write: if isEditor();
     }
 
+    // אלפון
+    match /contacts/{id} {
+      allow read: if canRead();
+      allow write: if isEditor();
+    }
+
     // המשימות שלי – רשימה אישית; כל משתמש מורשה רואה ועורך רק את שלו
     match /users/{email}/tasks/{id} {
       allow read, write: if canRead() && myEmail() == email;

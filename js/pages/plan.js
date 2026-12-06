@@ -10,11 +10,7 @@
   const TIME_TYPES = { date: "תאריך", range: "טווח תאריכים", month: "כללי (חודש)" };
 
   /* ---------------- מבנה היחידה ---------------- */
-  K.org = () => {
-    const o = (K.state.settings && K.state.settings.org) || {};
-    return { unitName: o.unitName || "", companies: (o.companies || []).map((c) => ({ ...c, teams: c.teams || [] })) };
-  };
-  const allTeams = (org) => org.companies.flatMap((c) => c.teams.map((t) => ({ ...t, companyId: c.id, companyName: c.name })));
+  const allTeams = (org) => K.orgTeams(org);
 
   function scopeLabel(e, org = K.org()) {
     const ids = e.targetIds || [];

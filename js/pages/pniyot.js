@@ -7,7 +7,7 @@
     { key: "name", label: "שם", width: 18, required: true },
     { key: "personalNumber", label: "מספר אישי", ltr: true, inputmode: "numeric", width: 13 },
     { key: "phone", label: "מספר טלפון", type: "tel", ltr: true, width: 14 },
-    { key: "unit", label: "פלגה/צוות", suggest: true, width: 16 },
+    { key: "org", label: "פלגה/צוות", type: "org", uiLabel: "שיוך (פלגה / צוות)", width: 18 },
     { key: "content", label: "תוכן הפנייה אליי", type: "textarea", rows: 5, width: 45 },
     { key: "problem", label: "הבעיה", type: "textarea", rows: 2, width: 30 },
     { key: "caseNumber", label: "מספר פנייה", width: 16 },
@@ -15,8 +15,10 @@
     { key: "handlers", label: "גורמים מטפלים", suggest: true, width: 20 },
     { key: "followUp", label: "תאריך מעקב", type: "date", width: 14 },
     { key: "notes", label: "הערות", type: "textarea", rows: 3, width: 45 },
+    { key: "unit", label: "תפקיד", suggest: true, uiLabel: "תפקיד הפונה", width: 16 },
   ];
-  const ALIASES = { phone: ["טלפון", "מס' טלפון", "מס טלפון"], personalNumber: ["מ.א", 'מ"א', "מס' אישי"], unit: ["פלגה", "צוות", "פלוגה"], status: ["סטטוס"] };
+  const ALIASES = { phone: ["טלפון", "מס' טלפון", "מס טלפון"], personalNumber: ["מ.א", 'מ"א', "מס' אישי"], org: ["פלגה", "צוות", "פלוגה", "שיוך"], unit: ["תפקיד הפונה"], status: ["סטטוס"] };
+  const who = (p) => [p.unit, K.orgRefLabel(p.org)].filter(Boolean).join(" · ");
   const CLOSED = "נסגרה";
   const TODO = "צריכה לטפל";
   K.PNIYOT_FIELDS = FIELDS;
@@ -87,7 +89,7 @@
     const today = K.today();
     const q = ui.q.trim().toLowerCase();
     let list = K.state.pniyot.filter((p) => matchView(p, ui.view, today) && (!ui.status || p.status === ui.status));
-    if (q) list = list.filter((p) => FIELDS.some((f) => String(p[f.key] ?? "").toLowerCase().includes(q)));
+    if (q) list = list.filter((p) => FIELDS.some((f) => String(f.type === "org" ? K.orgRefLabel(p.org) : p[f.key] ?? "").toLowerCase().includes(q)));
     const by = {
       followUp: (a, b) => (a.followUp || "9999").localeCompare(b.followUp || "9999") || (b.date || "").localeCompare(a.date || ""),
       dateDesc: (a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0),
@@ -206,7 +208,7 @@
         const s = stateOf(p, today);
         return `<tr class="st-${s}" data-id="${K.esc(p.id)}" tabindex="0">
           <td class="c-date">${K.fmtDate(p.date)}</td>
-          <td class="c-name"><b>${K.esc(p.name)}</b>${p.unit ? `<small>${K.esc(p.unit)}</small>` : ""}</td>
+          <td class="c-name"><b>${K.esc(p.name)}</b>${who(p) ? `<small>${K.esc(who(p))}</small>` : ""}</td>
           <td class="c-text"><div class="clamp">${K.esc(p.problem)}</div></td>
           <td class="c-case">${K.esc(p.caseNumber)}</td>
           <td class="c-status"><select class="status-sel" data-status="${K.esc(p.id)}" aria-label="סטטוס" ${K.canEdit() ? "" : "disabled"}>${statusOptions(p.status)}</select></td>
@@ -225,7 +227,7 @@
             <span class="badge">${K.esc(badge)}</span>
             ${p.followUp ? `<span class="pc-fu">${K.icon("clock", 15)} ${K.fmtDate(p.followUp, true)} · ${K.relDay(p.followUp)}</span>` : ""}
           </div>
-          <h3>${K.esc(p.name || "ללא שם")}${p.unit ? ` <small>${K.esc(p.unit)}</small>` : ""}</h3>
+          <h3>${K.esc(p.name || "ללא שם")}${who(p) ? ` <small>${K.esc(who(p))}</small>` : ""}</h3>
           ${p.problem ? `<p class="pc-problem">${K.esc(p.problem)}</p>` : ""}
           ${p.notes ? `<p class="pc-notes">${K.esc(p.notes)}</p>` : ""}
           <div class="pc-meta">
@@ -289,6 +291,7 @@
     let input;
     if (f.type === "textarea") input = `<textarea ${attrs} rows="${f.rows || 3}">${K.esc(v)}</textarea>`;
     else if (f.type === "status") input = `<select ${attrs}>${statusOptions(v)}</select>`;
+    else if (f.type === "org") input = K.orgSelectHtml(attrs, v);
     else if (f.type === "date") input = `<input type="date" ${attrs} value="${K.esc(v)}">`;
     else if (f.type === "tel") input = `<input type="tel" ${attrs} value="${K.esc(v)}" autocomplete="off">`;
     else
@@ -311,15 +314,15 @@
       extra = `<div class="chips"><a class="chip" href="${K.telLink(v)}">${K.icon("phone", 14)} חיוג</a><a class="chip" href="${K.waLink(v)}" target="_blank" rel="noopener">${K.icon("chat", 14)} וואטסאפ</a></div>`;
     }
     const full = f.type === "textarea" ? "full" : "";
-    return `<div class="field ${full} fld-${f.key}"><label for="${id}">${f.label}${f.required ? " *" : ""}</label>${input}${extra}</div>`;
+    return `<div class="field ${full} fld-${f.key}"><label for="${id}">${f.uiLabel || f.label}${f.required ? " *" : ""}</label>${input}${extra}</div>`;
   }
 
-  function openEditor(p) {
+  function openEditor(p, preset = {}) {
     const ro = !K.canEdit();
     if (!p && ro) return;
     const isNew = !p;
-    p = p || { date: K.today(), status: TODO };
-    const order = ["name", "unit", "date", "personalNumber", "phone", "caseNumber", "problem", "content", "status", "handlers", "followUp", "notes"];
+    p = p || { date: K.today(), status: TODO, ...preset };
+    const order = ["name", "unit", "org", "date", "personalNumber", "phone", "caseNumber", "problem", "content", "status", "handlers", "followUp", "notes"];
     const byKey = Object.fromEntries(FIELDS.map((f) => [f.key, f]));
     const meta =
       !isNew && p.updatedAt
@@ -377,6 +380,8 @@
             K.toast("צריך למלא שם", "error");
             return;
           }
+          if (data.phone && K.captureContact && K.captureContact({ name: data.name, phone: data.phone, role: data.unit, org: data.org, source: "פנייה" }) === "added")
+            setTimeout(() => K.toast(`${data.name} נוסף/ה לאלפון`, "ok"), 900);
           if (isNew) K.store.add(data);
           else K.store.update(p.id, data);
           dirty = false;
@@ -407,6 +412,7 @@
     ui.status = "";
     saveUi();
   };
+  K.newPniya = (preset) => openEditor(null, preset || {});
   K.openPniya = (id) => openEditor(id ? K.state.pniyot.find((p) => p.id === id) : null);
 
   /* ---------------- ייצוא לאקסל ---------------- */
@@ -429,7 +435,7 @@
     ];
     rows[1] = null;
     rows[2] = FIELDS.map((f) => ({ v: f.label, s: S.head }));
-    const cell = (f, v) => (f.type === "date" ? { v: v || "", t: "d", s: S.date } : { v: v ?? "", s: S.text });
+    const cell = (f, v) => (f.type === "date" ? { v: v || "", t: "d", s: S.date } : f.type === "org" ? { v: K.orgRefLabel(v, undefined, { full: true }), s: S.text } : { v: v ?? "", s: S.text });
     list.forEach((p, i) => (rows[3 + i] = FIELDS.map((f) => cell(f, p[f.key]))));
     if (!list.length) rows[3] = FIELDS.map((f) => cell(f, ""));
 
@@ -453,7 +459,8 @@
     lists[nr] = lists[nr] || [];
     lists[nr][2] = { v: "סדר עדיפות: צבעי תאריך המעקב (סגול) גוברים על צבעי הסטטוס, גם על פנייה שנסגרה.", s: S.note };
 
-    const rng = `A4:L${cfEnd}`;
+    const LC = K.xlsx.colL(FIELDS.length - 1);
+    const rng = `A4:${LC}${cfEnd}`;
     const rule = (dxf, pr, f) => `<cfRule type="expression" dxfId="${dxf}" priority="${pr}" stopIfTrue="1"><formula>${f}</formula></cfRule>`;
     const xe = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     const extraXml =
@@ -479,7 +486,7 @@
           heights: { 0: 26 },
           freezeRows: 3,
           extraXml,
-          table: { name: "tblPniyot", ref: `A3:L${last}`, columns: FIELDS.map((f) => f.label) },
+          table: { name: "tblPniyot", ref: `A3:${LC}${last}`, columns: FIELDS.map((f) => f.label) },
         },
         { name: "רשימות", rtl: true, cols: [30, 3, 62], rows: lists },
       ],
@@ -540,6 +547,12 @@
         } else v = String(v).trim();
         o[f.key] = v;
       });
+      // "פלגה/צוות" מאקסל הוא טקסט: מנסים להתאים למסגרת קיימת, אחרת שומרים אותו כתפקיד
+      if (o.org) {
+        const ref = K.orgRefFromText(o.org);
+        if (!ref && !o.unit) o.unit = o.org;
+        o.org = ref;
+      }
       if (FIELDS.some((f) => o[f.key])) items.push(o);
     }
     // סטטוסים מגיליון "רשימות"
@@ -599,6 +612,7 @@
           try {
             await addStatuses();
             await K.store.bulkAdd(fresh);
+            fresh.forEach((i) => i.phone && K.captureContact && K.captureContact({ name: i.name, phone: i.phone, role: i.unit, org: i.org, source: "ייבוא פניות" }));
             K.toast(`יובאו ${fresh.length} פניות`, "ok");
           } catch (e) {
             K.onStoreError(e);
@@ -612,6 +626,7 @@
             try {
               await addStatuses();
               await K.store.replaceAll(res.items);
+              res.items.forEach((i) => i.phone && K.captureContact && K.captureContact({ name: i.name, phone: i.phone, role: i.unit, org: i.org, source: "ייבוא פניות" }));
               K.toast("הנתונים הוחלפו", "ok");
             } catch (e) {
               K.onStoreError(e);
