@@ -11,14 +11,14 @@
   let root;
 
   const fmtStamp = (ms) => (ms ? new Date(ms).toLocaleString("he-IL", { day: "numeric", month: "numeric", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
-  const lastTouch = (n) => Math.max(n.updatedAt || 0, ...(n.entries || []).map((x) => x.at || 0));
+  const lastTouch = (n) => Math.max(n.updatedAt || 0, ...(n.entries || []).map((x) => x.at || 0), ...(n.people || []).map((x) => x.updatedAt || 0));
 
   function filtered() {
     const q = ui.q.trim().toLowerCase();
     return list()
       .filter((n) => (ui.status === "all" ? true : ui.status === "closed" ? n.status === "closed" : n.status !== "closed"))
       .filter((n) => !ui.org || K.orgRefsIn(n.orgs, ui.org, true))
-      .filter((n) => !q || [n.title, n.body, K.orgRefsLabel(n.orgs), ...(n.entries || []).map((x) => x.text)].join(" ").toLowerCase().includes(q))
+      .filter((n) => !q || [n.title, n.body, K.orgRefsLabel(n.orgs), ...(n.entries || []).map((x) => x.text), ...(n.people || []).map((p) => `${p.name} ${p.role} ${p.text}`)].join(" ").toLowerCase().includes(q))
       .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || lastTouch(b) - lastTouch(a));
   }
 
@@ -53,7 +53,10 @@
     el.addEventListener("click", onClick);
     el.addEventListener("change", onChange);
     el.addEventListener("input", onInput);
-    el.addEventListener("focusout", (e) => e.target.matches("[data-nf]") && queueSave(e.target, 200));
+    el.addEventListener("focusout", (e) => {
+      if (e.target.matches("[data-nf]")) queueSave(e.target, 200);
+      if (e.target.matches("[data-pf]")) queuePersonSave(e.target, 200);
+    });
     if (ui.sel && !list().some((n) => n.id === ui.sel)) ui.sel = null;
     update();
   }
@@ -85,6 +88,7 @@
         return `<button class="nt-item ${ui.sel === n.id ? "on" : ""} ${n.status === "closed" ? "closed" : ""}" data-sel="${K.esc(n.id)}">
           <span class="nt-item-top"><b>${n.pinned ? K.icon("pin", 13) : ""}${K.esc(n.title || "ללא כותרת")}</b><small>${fmtStamp(lastTouch(n)).split(",")[0]}</small></span>
           ${snippet ? `<span class="nt-snip">${K.esc(snippet.slice(0, 140))}</span>` : ""}
+          ${(n.people || []).length ? `<span class="nt-pcount">${K.icon("users", 13)} ${n.people.length} כרטיסי אנשים</span>` : ""}
           ${(n.orgs || []).length ? `<span class="nt-tags">${n.orgs.map((r) => `<i>${K.esc(K.orgRefLabel(r))}</i>`).join("")}</span>` : ""}
         </button>`;
       })
@@ -111,6 +115,8 @@
       const tags = main.querySelector("#nt-tags");
       if (!tags.contains(document.activeElement)) tags.innerHTML = tagsHtml(n, ro);
       main.querySelector("#nt-entries").innerHTML = entriesHtml(n, ro);
+      const pp = main.querySelector("#nt-people");
+      if (!pp.contains(document.activeElement) && ![...pending.keys()].some((k) => k.startsWith(n.id + ":p:"))) pp.innerHTML = peopleHtml(n, ro);
       main.querySelector("[data-act=status]").textContent = n.status === "closed" ? "פתיחה מחדש" : "סגירת המעקב";
       main.querySelector("[data-act=pin]").classList.toggle("on", !!n.pinned);
       return;
@@ -129,6 +135,16 @@
       </div>
       <div class="nt-tags-row"><span class="muted small">שיוך:</span><div id="nt-tags">${tagsHtml(n, ro)}</div></div>
       <textarea class="nt-body" data-nf="body" placeholder="כתבי כאן חופשי…" ${ro ? "readonly" : ""}>${K.esc(n.body || "")}</textarea>
+      <div class="nt-people-wrap">
+        <div class="nt-log-head nt-people-head"><h3>${K.icon("users", 16)} כרטיסי אנשים</h3>
+          <div class="nt-people-tools">
+            <label class="search sm">${K.icon("search", 15)}<input type="search" id="nt-psearch" placeholder="חיפוש אדם…" autocomplete="off"></label>
+            ${ro ? "" : `<button class="btn ghost sm" data-act="addperson">${K.icon("plus", 16)}כרטיס חדש</button>`}
+          </div>
+        </div>
+        <div id="nt-people">${peopleHtml(n, ro)}</div>
+        <datalist id="dl-people">${(K.state.contacts || []).map((c) => `<option value="${K.esc(c.name)}">${K.esc(c.role || "")}</option>`).join("")}</datalist>
+      </div>
       <div class="nt-log">
         <div class="nt-log-head"><h3>${K.icon("clock", 16)} יומן עדכונים</h3></div>
         ${
@@ -169,6 +185,65 @@
     return chips + (ro ? (chips ? "" : `<span class="muted small">ללא</span>`) : K.orgSelectHtml('class="nt-tag-add" data-tag-add aria-label="הוספת שיוך"', "", { emptyLabel: "+ הוספת שיוך" }));
   }
 
+  let pFilter = "";
+  function peopleHtml(n, ro) {
+    const all = n.people || [];
+    const q = pFilter.trim().toLowerCase();
+    const ps = q ? all.filter((p) => `${p.name} ${p.role} ${p.text}`.toLowerCase().includes(q)) : all;
+    if (!all.length) return `<p class="muted small nt-noentries">${ro ? "אין כרטיסי אנשים" : "כרטיס אדם הוא מעקב קטן אחרי אדם אחד בתוך המעקב הזה – למשל כל חייל בטנ״א."}</p>`;
+    if (!ps.length) return `<p class="muted small nt-noentries">לא נמצאו אנשים</p>`;
+    return `<div class="pc-grid">${ps
+      .map((p) => {
+        const c = p.name && (K.state.contacts || []).find((x) => x.name && x.name.trim() === p.name.trim());
+        const phone = c && c.phone;
+        const d = p.updatedAt ? new Date(p.updatedAt) : null;
+        const upd = d ? `${K.fmtDate(K.iso(d))} · ${K.relDay(K.iso(d))}` : "";
+        return `<div class="pc" data-pid="${K.esc(p.id)}">
+          <div class="pc-head">
+            <span class="ct-av sm">${K.esc((p.name || "?").trim().charAt(0) || "?")}</span>
+            <div class="pc-names">
+              <input class="pc-name" data-pf="name" value="${K.esc(p.name || "")}" placeholder="שם" list="dl-people" ${ro ? "readonly" : ""}>
+              <input class="pc-role" data-pf="role" value="${K.esc(p.role || "")}" placeholder="תפקיד / פרטים" ${ro ? "readonly" : ""}>
+            </div>
+            ${phone ? `<a class="icon-btn sm" href="${K.telLink(phone)}" aria-label="חיוג">${K.icon("phone", 15)}</a><a class="icon-btn sm wa" href="${K.waLink(phone)}" target="_blank" rel="noopener" aria-label="וואטסאפ">${K.icon("chat", 15)}</a>` : ""}
+            ${ro ? "" : `<button class="icon-btn sm" data-delperson="${K.esc(p.id)}" aria-label="מחיקת כרטיס">${K.icon("trash", 14)}</button>`}
+          </div>
+          <textarea class="pc-text" data-pf="text" rows="4" placeholder="מעקב חופשי אחרי האדם…" ${ro ? "readonly" : ""}>${K.esc(p.text || "")}</textarea>
+          <div class="pc-foot">${upd ? `${K.icon("clock", 12)} עדכון אחרון: ${upd}` : "עוד לא עודכן"}</div>
+        </div>`;
+      })
+      .join("")}</div>`;
+  }
+
+  /* שמירת שדה בכרטיס אדם – עם השהייה, ומעדכנת את תאריך העדכון האחרון של הכרטיס */
+  function queuePersonSave(input, delay = 700) {
+    const noteId = ui.sel;
+    const card = input.closest("[data-pid]");
+    if (!noteId || !card || !K.canEdit()) return;
+    const pid = card.dataset.pid;
+    const f = input.dataset.pf;
+    const key = `${noteId}:p:${pid}:${f}`;
+    clearTimeout(pending.get(key));
+    pending.set(
+      key,
+      setTimeout(() => {
+        pending.delete(key);
+        const n = list().find((x) => x.id === noteId);
+        if (!n) return;
+        const people = (n.people || []).map((p) => ({ ...p }));
+        const p = people.find((x) => x.id === pid);
+        if (!p || (p[f] || "") === input.value) return;
+        p[f] = input.value;
+        p.updatedAt = Date.now();
+        K.store.updateIn(COL, noteId, { people });
+        const foot = card.querySelector(".pc-foot");
+        if (foot) foot.innerHTML = `${K.icon("clock", 12)} עדכון אחרון: ${K.fmtDate(K.today())} · היום`;
+        const av = card.querySelector(".ct-av");
+        if (f === "name" && av) av.textContent = (input.value || "?").trim().charAt(0) || "?";
+      }, delay)
+    );
+  }
+
   function entriesHtml(n, ro) {
     const es = n.entries || [];
     if (!es.length) return `<p class="muted small nt-noentries">עוד אין עדכונים</p>`;
@@ -200,6 +275,12 @@
   }
   function onInput(e) {
     if (e.target.matches("[data-nf]")) queueSave(e.target);
+    if (e.target.matches("[data-pf]")) queuePersonSave(e.target);
+    if (e.target.id === "nt-psearch") {
+      pFilter = e.target.value;
+      const n = list().find((x) => x.id === ui.sel);
+      if (n) root.querySelector("#nt-people").innerHTML = peopleHtml(n, !K.canEdit());
+    }
   }
 
   async function onClick(e) {
@@ -213,6 +294,7 @@
     const sel = t.closest("[data-sel]");
     if (sel) {
       ui.sel = sel.dataset.sel;
+      pFilter = "";
       renderList();
       renderMain();
       if (window.matchMedia("(max-width: 860px)").matches) window.scrollTo(0, 0);
@@ -222,6 +304,31 @@
     if (un) {
       const n = list().find((x) => x.id === ui.sel);
       return K.store.updateIn(COL, ui.sel, { orgs: (n.orgs || []).filter((r) => r !== un.dataset.untag) });
+    }
+    const dp = t.closest("[data-delperson]");
+    if (dp) {
+      const n = list().find((x) => x.id === ui.sel);
+      const p = (n.people || []).find((x) => x.id === dp.dataset.delperson);
+      if (!(await K.confirm(`למחוק את הכרטיס של ${(p && p.name) || "ללא שם"}?`, { okText: "מחיקה", danger: true }))) return;
+      return K.store.updateIn(COL, ui.sel, { people: (n.people || []).filter((x) => x.id !== dp.dataset.delperson) });
+    }
+    if (t.closest("[data-act=addperson]")) {
+      const n = list().find((x) => x.id === ui.sel);
+      const id = K.uid();
+      pFilter = "";
+      const ps = root.querySelector("#nt-psearch");
+      if (ps) ps.value = "";
+      await K.store.updateIn(COL, ui.sel, { people: [...(n.people || []), { id, name: "", role: "", text: "", updatedAt: Date.now() }] });
+      setTimeout(() => {
+        const nn = list().find((x) => x.id === ui.sel);
+        root.querySelector("#nt-people").innerHTML = peopleHtml(nn, false);
+        const inp = root.querySelector(`[data-pid="${id}"] .pc-name`);
+        if (inp) {
+          inp.focus();
+          inp.scrollIntoView({ block: "center", behavior: "smooth" });
+        }
+      }, 80);
+      return;
     }
     const de = t.closest("[data-delentry]");
     if (de) {
