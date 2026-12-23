@@ -112,7 +112,23 @@
   }
 
   /** ניתוק משתמש שההרשאה שלו הוסרה */
+  /** התנתקות מכוונת: יציאה מהחשבון וטעינה מחדש של הדף, כדי שלא יישאר שום מידע בזיכרון */
+  K.logout = async () => {
+    try {
+      await K.store.signOut();
+    } finally {
+      location.replace(location.pathname);
+    }
+  };
+
+  /** ניקוי הנתונים מהזיכרון כשהגישה נחסמת */
+  function wipeState() {
+    Object.keys(K.state).forEach((k) => (K.state[k] = Array.isArray(K.state[k]) ? [] : {}));
+    K.access = null;
+  }
+
   function kick() {
+    wipeState();
     loginMsg = `ההרשאה של ${K.store.userLabel()} הוסרה או לא קיימת. אם זו טעות – פני למנהלת המערכת.`;
     K.store.signOut();
   }
@@ -190,7 +206,7 @@
     const dot = () =>
       document.querySelectorAll(".sync-dot").forEach((d) => {
         d.classList.toggle("off", !navigator.onLine);
-        d.title = navigator.onLine ? "מחובר ומסונכרן" : "אין חיבור – השינויים יסונכרנו כשהחיבור יחזור";
+        d.title = navigator.onLine ? "מחובר ומסונכרן" : "אין חיבור – אל תסגרי את הדף עד שהחיבור יחזור, כדי שהשינויים יישמרו";
       });
     window.addEventListener("online", dot);
     window.addEventListener("offline", dot);
@@ -340,6 +356,7 @@
       const ok = await K.store.checkAccess();
       if (!ok) {
         loginMsg = `ל-${K.store.userLabel()} אין הרשאת כניסה. אם זו טעות – פני למנהלת המערכת.`;
+        wipeState();
         return K.store.signOut();
       }
       startApp();

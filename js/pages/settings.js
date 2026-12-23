@@ -304,7 +304,7 @@
       K.download(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `גיבוי קמה ${K.today()}.json`);
     }
     if (act === "logout") {
-      if (await K.confirm("להתנתק מהמכשיר הזה?", { okText: "התנתקות" })) K.store.signOut();
+      if (await K.confirm("להתנתק מהמכשיר הזה?", { okText: "התנתקות" })) K.logout();
     }
   }
 

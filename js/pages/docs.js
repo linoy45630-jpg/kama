@@ -194,7 +194,9 @@
       const blob = await K.store.getFileBlob(f);
       if (mode === "open" && k === "image") return lightbox(blob, f);
       if (win) {
-        win.location.href = URL.createObjectURL(blob);
+        const u = URL.createObjectURL(blob);
+        win.location.href = u;
+        setTimeout(() => URL.revokeObjectURL(u), 120000);
         return;
       }
       K.download(blob, f.name);
@@ -205,6 +207,7 @@
   }
   function lightbox(blob, f) {
     const url = URL.createObjectURL(blob);
+    setTimeout(() => URL.revokeObjectURL(url), 600000);
     K.modal({
       title: f.name,
       wide: true,

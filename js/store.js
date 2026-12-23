@@ -148,10 +148,12 @@ window.K = window.K || {};
       this.auth = firebase.auth();
       this.auth.languageCode = "he";
       this.db = firebase.firestore();
+      // אין שמירה של נתונים או קבצים על המכשיר: הכל נטען מהשרת ונשמר רק בזיכרון הדף, ונעלם כשסוגרים אותו.
+      // מוחקים גם עותק מקומי ישן, אם נשמר בגרסה קודמת של האתר.
       try {
-        await this.db.enablePersistence({ synchronizeTabs: true });
+        await this.db.clearPersistence();
       } catch (e) {
-        /* לא נתמך בדפדפן / כמה לשוניות – ממשיכים בלי מטמון */
+        /* לשונית אחרת עם גרסה ישנה פתוחה – יימחק בפעם הבאה */
       }
     }
 
@@ -197,8 +199,8 @@ window.K = window.K || {};
         else throw e;
       }
     }
-    signOut() {
-      return this.auth.signOut();
+    async signOut() {
+      await this.auth.signOut();
     }
     /** בודק מול השרת אם המשתמש המחובר מורשה (חוקי האבטחה מחליטים) */
     async checkAccess() {
