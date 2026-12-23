@@ -71,6 +71,12 @@
     document.querySelectorAll("[data-page-more]").forEach((a) => a.classList.toggle("active", K.pages.indexOf(page) >= TABS));
     document.getElementById("top-title").textContent = page.title;
     document.title = page.title + " · קמ״ה";
+    // מעבר עמוד סוגר חלונות פתוחים
+    const mr = document.getElementById("modal-root");
+    if (mr && mr.children.length) {
+      mr.innerHTML = "";
+      document.body.classList.remove("no-scroll");
+    }
     main.innerHTML = "";
     const el = document.createElement("div");
     el.className = "page page-" + page.id;

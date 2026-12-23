@@ -420,6 +420,20 @@
           (e.participants || []).length ? `<ul class="people">${e.participants.map((p) => `<li><b>${K.esc(p.name)}</b>${p.role ? `<small>${K.esc(p.role)}</small>` : ""}</li>`).join("")}</ul>` : ""
         )}
         ${sec("הערות", e.notes ? `<p class="pre">${K.esc(e.notes)}</p>` : "")}
+        ${(() => {
+          const ds = (K.state.docs || []).filter((d) => d.eventId === e.id).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+          const inner = ds.length
+            ? `<div class="ev-docs">${ds
+                .map((d) => {
+                  const th = (d.files || []).find((f) => f.thumb);
+                  return `<button class="ev-doc" data-doc="${K.esc(d.id)}">${th ? `<img src="${th.thumb}" alt="">` : `<span class="ev-doc-ic">${K.icon("file", 18)}</span>`}<span><b>${K.esc(d.title || "תיעוד")}</b><small>${d.date ? K.fmtDate(d.date) : ""} · ${(d.files || []).length} קבצים</small></span></button>`;
+                })
+                .join("")}</div>`
+            : "";
+          return K.canEdit() || ds.length
+            ? `<section class="ed-sec"><h3>תיעודים <span class="count">${ds.length}</span>${K.canEdit() ? `<button class="btn ghost sm" data-add-doc style="margin-inline-start:auto">${K.icon("upload", 15)}הוספת תיעוד</button>` : ""}</h3>${inner}</section>`
+            : "";
+        })()}
         ${e.updatedAt ? `<p class="meta-line">עודכן ${new Date(e.updatedAt).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}${e.updatedBy ? " · " + K.esc(e.updatedBy) : ""}</p>` : ""}`;
     };
     K.modal({
@@ -433,6 +447,17 @@
         const box = el.querySelector("#ed-body");
         const c = el.querySelector("[data-close-btn]");
         if (c) c.onclick = () => api.close();
+        box.addEventListener("click", (ev) => {
+          const dc = ev.target.closest("[data-doc]");
+          if (dc) {
+            api.close(true);
+            return K.openDoc(dc.dataset.doc);
+          }
+          if (ev.target.closest("[data-add-doc]")) {
+            api.close(true);
+            K.newDoc({ eventId: id });
+          }
+        });
         if (ro) return;
         // עותק מקומי, כדי שסימונים ושינויי סדר רצופים יישארו עקביים
         const cur = JSON.parse(JSON.stringify(e0));

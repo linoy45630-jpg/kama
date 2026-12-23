@@ -83,6 +83,31 @@ window.K = window.K || {};
       const map = new Map(updates.map((u) => [u.id, u.patch]));
       this._set("pniyot", this._get("pniyot", []).map((p) => (map.has(p.id) ? { ...p, ...map.get(p.id), updatedAt: Date.now() } : p)));
     }
+    /* ---- קבצים (במצב מקומי: בדפדפן בלבד, לבדיקה) ---- */
+    async putFile(file, onProgress) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const id = K.uid();
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      try {
+        localStorage.setItem("kama.file." + id, btoa(bin));
+      } catch (e) {
+        throw new Error("אין מספיק מקום בדפדפן לקובץ הזה (מצב מקומי)");
+      }
+      onProgress && onProgress(1);
+      return { id, name: file.name, type: file.type || "", size: buf.length, chunks: 1 };
+    }
+    async getFileBlob(meta) {
+      const b = localStorage.getItem("kama.file." + meta.id);
+      if (!b) throw new Error("הקובץ לא נמצא");
+      const bin = atob(b);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return new Blob([u8], { type: meta.type || "application/octet-stream" });
+    }
+    async deleteFile(meta) {
+      localStorage.removeItem("kama.file." + meta.id);
+    }
     async saveSettings(patch) {
       this._set("settings", { ...this._get("settings", {}), ...patch });
     }
@@ -261,6 +286,33 @@ window.K = window.K || {};
         },
         (e) => onErr && onErr(e)
       );
+    }
+    /* ---- קבצים: נשמרים במסד הנתונים כחלקים של עד ~900KB (לא דורש Cloud Storage / תוכנית בתשלום) ---- */
+    async putFile(file, onProgress) {
+      const CH = 900 * 1024;
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const id = K.uid();
+      const n = Math.max(1, Math.ceil(buf.length / CH));
+      for (let i = 0; i < n; i++) {
+        const part = buf.subarray(i * CH, Math.min(buf.length, (i + 1) * CH));
+        await this.db
+          .collection("fileChunks")
+          .doc(`${id}_${i}`)
+          .set({ fileId: id, i, n, data: firebase.firestore.Blob.fromUint8Array(part), createdAt: Date.now() });
+        onProgress && onProgress((i + 1) / n);
+      }
+      return { id, name: file.name, type: file.type || "", size: buf.length, chunks: n };
+    }
+    async getFileBlob(meta) {
+      const snaps = await Promise.all(Array.from({ length: meta.chunks || 1 }, (_, i) => this.db.collection("fileChunks").doc(`${meta.id}_${i}`).get()));
+      const parts = snaps.map((d) => {
+        if (!d.exists) throw new Error("חלק מהקובץ חסר");
+        return d.data().data.toUint8Array();
+      });
+      return new Blob(parts, { type: meta.type || "application/octet-stream" });
+    }
+    async deleteFile(meta) {
+      await this._batched(Array.from({ length: meta.chunks || 1 }, (_, i) => (b) => b.delete(this.db.collection("fileChunks").doc(`${meta.id}_${i}`))));
     }
     async saveAccess(access) {
       const norm = (l) => [...new Set(l.map((e) => e.trim().toLowerCase()).filter(Boolean))];

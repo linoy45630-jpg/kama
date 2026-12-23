@@ -70,6 +70,22 @@ service cloud.firestore {
       allow write: if isEditor();
     }
 
+    // מעקבים
+    match /notes/{id} {
+      allow read: if canRead();
+      allow write: if isEditor();
+    }
+
+    // תיעודים (פרטי התיעוד) והקבצים עצמם (נשמרים בחלקים)
+    match /docs/{id} {
+      allow read: if canRead();
+      allow write: if isEditor();
+    }
+    match /fileChunks/{id} {
+      allow read: if canRead();
+      allow write: if isEditor();
+    }
+
     // המשימות שלי – רשימה אישית; כל משתמש מורשה רואה ועורך רק את שלו
     match /users/{email}/tasks/{id} {
       allow read, write: if canRead() && myEmail() == email;

@@ -46,7 +46,9 @@
     const pnClosed = pn.filter((p) => p.status === CLOSED);
     const tasks = (K.myTasks ? K.myTasks() : []).filter((t) => !t.done && K.orgRefIn(t.org, f, sub, org)).sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
     const contacts = (K.state.contacts || []).filter((c) => K.orgRefIn(c.org, f, sub, org)).sort((a, b) => (a.name || "").localeCompare(b.name || "", "he"));
-    return { upcoming, past, pnOpen, pnClosed, tasks, contacts };
+    const notes = (K.state.notes || []).filter((n) => n.status !== "closed" && K.orgRefsIn(n.orgs, f, sub, org)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const docs = (K.state.docs || []).filter((d) => K.orgRefsIn(d.orgs, f, sub, org)).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    return { upcoming, past, pnOpen, pnClosed, tasks, contacts, notes, docs };
   }
 
   const subLabel = (ref, org) => (ui.sub && ref && ref !== ui.frame ? `<span class="fr-from">${K.esc(K.orgRefLabel(ref, org))}</span>` : "");
@@ -140,6 +142,32 @@
           D.pnClosed.length ? `<button class="link" data-toggle="closedPniyot">${ui.closedPniyot ? "הסתרת" : "הצגת"} ${D.pnClosed.length} פניות סגורות</button>` : ""
         )}
         ${section("list", "המשימות שלי", D.tasks.length, "", D.tasks.map((t) => taskRow(t, org)).join(""), "אין משימות פתוחות שמשויכות לכאן")}
+        ${section(
+          "edit",
+          "מעקבים פעילים",
+          D.notes.length,
+          "",
+          D.notes
+            .map(
+              (n) => `<button class="u-row" data-note="${K.esc(n.id)}"><span class="u-main"><b>${K.esc(n.title || "ללא כותרת")}</b><small>${K.esc(((n.entries || [])[0] || {}).text || n.body || "")}</small></span></button>`
+            )
+            .join(""),
+          "אין מעקבים פעילים שמשויכים לכאן"
+        )}
+        ${section(
+          "image",
+          "תיעודים",
+          D.docs.length,
+          "doc",
+          D.docs
+            .slice(0, 12)
+            .map((d) => {
+              const th = (d.files || []).find((x) => x.thumb);
+              return `<button class="u-row" data-docopen="${K.esc(d.id)}">${th ? `<img class="u-thumb" src="${th.thumb}" alt="">` : `<span class="u-thumb ic">${K.icon("file", 16)}</span>`}<span class="u-main"><b>${K.esc(d.title || "תיעוד")}</b><small>${d.date ? K.fmtDate(d.date) : ""} · ${(d.files || []).length} קבצים</small></span></button>`;
+            })
+            .join(""),
+          "אין תיעודים שמשויכים לכאן"
+        )}
         ${section("phone", "אנשי קשר", D.contacts.length, "contact", D.contacts.map((c) => ctRow(c, org)).join(""), "אין אנשי קשר שמשויכים לכאן")}
       </div>`;
   }
@@ -163,6 +191,7 @@
       const f = ui.frame;
       if (add.dataset.add === "pniya") K.newPniya({ org: f });
       if (add.dataset.add === "contact") K.newContact({ org: f });
+      if (add.dataset.add === "doc") K.newDoc({ orgs: [f] });
       if (add.dataset.add === "event")
         K.openNewEvent(f === "u" ? { scope: "unit" } : f.startsWith("c:") ? { scope: "companies", targetIds: [f.slice(2)] } : { scope: "teams", targetIds: [f.slice(2)] });
       return;
@@ -171,6 +200,10 @@
     if (ev) return K.openEvent(ev.dataset.event);
     const p = t.closest("[data-open]");
     if (p) return K.openPniya(p.dataset.open);
+    const nt = t.closest("[data-note]");
+    if (nt) return K.openNote(nt.dataset.note);
+    const dco = t.closest("[data-docopen]");
+    if (dco) return K.openDoc(dco.dataset.docopen);
     const c = t.closest("[data-contact]");
     if (c) return K.openContact(c.dataset.contact);
     const go = t.closest("[data-go]");

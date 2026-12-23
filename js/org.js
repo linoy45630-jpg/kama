@@ -59,6 +59,24 @@ window.K = window.K || {};
     return t ? "t:" + t.id : "";
   };
 
+  /** בחירה מרובה של מסגרות (יחידה / פלגות / צוותים) */
+  K.orgMultiHtml = (name, values = []) => {
+    const org = K.org();
+    const chip = (ref, label, cls = "") =>
+      `<label class="pick ${cls}"><input type="checkbox" name="${name}" value="${K.esc(ref)}" ${values.includes(ref) ? "checked" : ""}><span>${K.esc(label)}</span></label>`;
+    let html = `<div class="org-multi"><div class="pick-group">${chip("u", org.unitName || "כל היחידה")}</div>`;
+    org.companies.forEach((c) => {
+      html += `<div class="pick-group">${chip("c:" + c.id, c.name)}${c.teams.map((t) => chip("t:" + t.id, t.name, "sm")).join("")}</div>`;
+    });
+    // מסגרות שנמחקו – שלא ייעלמו בשקט
+    values.filter((v) => !html.includes(`value="${K.esc(v)}"`)).forEach((v) => (html += chip(v, K.orgRefLabel(v, org))));
+    if (!org.companies.length) html += `<p class="muted small">אפשר להגדיר פלגות וצוותים ב<a href="#/settings">הגדרות</a>.</p>`;
+    return html + `</div>`;
+  };
+  K.orgMultiValue = (root, name) => [...root.querySelectorAll(`[name="${name}"]:checked`)].map((i) => i.value);
+  K.orgRefsLabel = (refs, org = K.org()) => (refs || []).map((r) => K.orgRefLabel(r, org)).filter(Boolean).join(", ");
+  K.orgRefsIn = (refs, frame, sub = true, org = K.org()) => (refs || []).some((r) => K.orgRefIn(r, frame, sub, org));
+
   /** הפניות של אירוע (לפי scope + targetIds) */
   K.eventRefs = (e) => {
     if (!e.scope || e.scope === "unit") return ["u"];
